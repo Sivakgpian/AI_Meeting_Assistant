@@ -8,7 +8,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, ORJSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from meetmind import __version__
@@ -43,7 +43,6 @@ def create_app() -> FastAPI:
         title="MeetMind API",
         version=__version__,
         lifespan=lifespan,
-        default_response_class=ORJSONResponse,
         docs_url="/api/docs",
         redoc_url=None,
         openapi_url="/api/openapi.json",
@@ -57,8 +56,8 @@ def create_app() -> FastAPI:
     )
 
     @app.exception_handler(MeetMindError)
-    async def _domain_error(_: Request, exc: MeetMindError) -> ORJSONResponse:
-        return ORJSONResponse(
+    async def _domain_error(_: Request, exc: MeetMindError) -> JSONResponse:
+        return JSONResponse(
             status_code=exc.status_code,
             content={"error": {"code": exc.code, "message": exc.message, "details": exc.details}},
         )

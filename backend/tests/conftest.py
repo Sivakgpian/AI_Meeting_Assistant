@@ -83,6 +83,16 @@ def migrated_db(configured_env: None) -> None:
     command.upgrade(_alembic_config(), "head")
 
 
+async def _reset_connections() -> None:
+    """Engines and Redis clients are process-wide caches bound to an event loop; each test runs
+    on a fresh loop, so drop them before and after every test."""
+    from meetmind.core.redis import close_redis
+    from meetmind.db.session import dispose_engine
+
+    await close_redis()
+    await dispose_engine()
+
+
 @pytest.fixture
 async def client(migrated_db: None) -> AsyncIterator[httpx.AsyncClient]:
     import httpx
@@ -90,6 +100,7 @@ async def client(migrated_db: None) -> AsyncIterator[httpx.AsyncClient]:
 
     from meetmind.api.app import create_app
 
+    await _reset_connections()
     app = create_app()
     async with LifespanManager(app):
         transport = httpx.ASGITransport(app=app)
@@ -107,6 +118,7 @@ async def truncate_db(migrated_db: None) -> AsyncIterator[None]:
     from meetmind.db.session import get_session_factory
 
     yield
+    await _reset_connections()
     async with get_session_factory()() as session:
         await session.execute(
             text(
@@ -115,3 +127,4 @@ async def truncate_db(migrated_db: None) -> AsyncIterator[None]:
             )
         )
         await session.commit()
+    await _reset_connections()

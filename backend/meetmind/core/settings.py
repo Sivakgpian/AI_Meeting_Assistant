@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 def _find_env_file() -> Path | None:
@@ -32,7 +32,8 @@ class Settings(BaseSettings):
     secret_key: str = Field(min_length=16)
     allow_registration: bool = False
     base_url: str = "http://localhost:5173"
-    cors_origins: list[str] = ["http://localhost:5173"]
+    # Comma-separated in the environment; NoDecode stops pydantic-settings from JSON-parsing it.
+    cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
     log_level: str = "INFO"
     trust_proxy: bool = False  # honour X-Forwarded-For (only behind Caddy/nginx)
     frontend_dist: str | None = None  # path to built SPA to serve from the API (prod)
