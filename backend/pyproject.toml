@@ -24,9 +24,16 @@ dependencies = [
     "orjson>=3.10",
     "email-validator>=2.2",
     "python-multipart>=0.0.20",
+    # Processing (Phase 1)
+    "numpy>=2.0",
+    "soundfile>=0.13",
+    "boto3>=1.35",
+    "onnx-asr[cpu,hub]>=0.13",
+    "websockets>=13",
 ]
 
 [project.optional-dependencies]
+gpu = ["onnxruntime-gpu>=1.30"]
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.25",

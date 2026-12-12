@@ -15,12 +15,14 @@ Updated: 2026-12-12.
 - [x] API routers: health, auth, users, teams, invites, audit
 - [x] CLI: `meetmind migrate`, `meetmind setup-admin`, `meetmind api`
 - [x] Unit tests (auth primitives); integration tests written (testcontainers Postgres + Redis)
-- [~] Frontend: design tokens, UI primitives, API client with silent refresh, auth store
-- [ ] Frontend pages: setup, login, invite accept, app shell, dashboard, teams, team detail, admin users/invites/audit, settings
-- [ ] CI workflow (lint, unit, integration with service containers, frontend typecheck/test/build)
-- [!] Docker in WSL2: `infra/scripts/wsl-setup.sh` must be run by the user as root (permission classifier blocked the automated install). Integration tests and compose stack wait on this.
-- [ ] Run integration tests against Postgres/Redis containers; fix findings
-- [ ] Docs: README, ARCHITECTURE decision log, SECURITY, PRIVACY, DEPLOYMENT skeleton
+- [x] Frontend: design tokens (light/dark), UI primitives, API client with silent refresh, auth store, theme store
+- [x] Frontend pages: setup, login, invite accept, app shell, dashboard, teams, team detail, admin people/invites, audit log, settings (typecheck, lint, build pass)
+- [x] CI workflow (lint, mypy, unit + integration with service containers, frontend typecheck/lint/test/build)
+- [x] Docs: README, ARCHITECTURE decision log (D-001..D-012), SECURITY, PRIVACY
+- [x] Production API image (`infra/docker/Dockerfile.api`, multi-stage with SPA) and `api` compose service (profile `app`)
+- [x] Unit tests pass (10), ruff + mypy clean, committed as 498d57f
+- [!] Docker in WSL2: `infra/scripts/wsl-setup.sh` must be run by the user as root (automated install was blocked by the permission classifier). Integration tests, `make up`, migrations, and the browser walkthrough wait on this.
+- [ ] Run integration tests (testcontainers) and the compose stack; complete setup in the browser; fix findings
 
 ## Phase 1: Upload-to-transcript (first major milestone)
 
