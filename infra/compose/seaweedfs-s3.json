@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "meetmind",
+      "credentials": [{ "accessKey": "meetmind", "secretKey": "meetmind-dev-secret" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

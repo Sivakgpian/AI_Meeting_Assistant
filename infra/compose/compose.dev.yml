@@ -1,0 +1,14 @@
+# Development overrides: expose service ports to the WSL2 host so the API, worker and
+# Vite dev server can run natively (uv / node) against the containers.
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:5432:5432"
+  redis:
+    ports:
+      - "127.0.0.1:6379:6379"
+  storage:
+    ports:
+      - "127.0.0.1:8333:8333"
+      - "127.0.0.1:9333:9333"
+      - "127.0.0.1:8888:8888"

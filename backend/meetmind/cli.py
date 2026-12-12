@@ -1,0 +1,80 @@
+"""MeetMind command line: migrations, bootstrap, worker, benchmarks."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import typer
+
+app = typer.Typer(help="MeetMind operations CLI", no_args_is_help=True)
+
+
+def _alembic_config():  # type: ignore[no-untyped-def]
+    from alembic.config import Config
+
+    ini = Path(__file__).resolve().parents[1] / "alembic.ini"
+    cfg = Config(str(ini))
+    cfg.set_main_option("script_location", str(ini.parent / "alembic"))
+    return cfg
+
+
+@app.command()
+def version() -> None:
+    """Print the MeetMind version."""
+    from meetmind import __version__
+
+    typer.echo(__version__)
+
+
+@app.command()
+def migrate(revision: str = typer.Argument("head")) -> None:
+    """Apply database migrations (alembic upgrade)."""
+    from alembic import command
+
+    command.upgrade(_alembic_config(), revision)
+    typer.echo(f"Migrated to {revision}")
+
+
+@app.command()
+def downgrade(revision: str = typer.Argument("-1")) -> None:
+    """Revert database migrations (alembic downgrade)."""
+    from alembic import command
+
+    command.downgrade(_alembic_config(), revision)
+    typer.echo(f"Downgraded to {revision}")
+
+
+@app.command("setup-admin")
+def setup_admin(
+    org_name: str = typer.Option(..., prompt=True),
+    email: str = typer.Option(..., prompt=True),
+    name: str = typer.Option(..., prompt=True),
+    password: str = typer.Option(..., prompt=True, hide_input=True, confirmation_prompt=True),
+) -> None:
+    """Create the organization and the first admin (same as the /setup page)."""
+    from meetmind.auth.service import create_first_admin
+    from meetmind.db.session import dispose_engine, get_session_factory
+
+    async def _run() -> None:
+        async with get_session_factory()() as session:
+            org, user = await create_first_admin(
+                session, org_name=org_name, email=email, name=name, password=password
+            )
+            await session.commit()
+            typer.echo(f"Created organization '{org.name}' and admin {user.email}")
+        await dispose_engine()
+
+    asyncio.run(_run())
+
+
+@app.command()
+def api(host: str = "0.0.0.0", port: int = 8000, reload: bool = False) -> None:  # noqa: S104
+    """Run the API server."""
+    import uvicorn
+
+    uvicorn.run("meetmind.api.app:app", host=host, port=port, reload=reload)
+
+
+if __name__ == "__main__":
+    app()

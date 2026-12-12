@@ -1,0 +1,72 @@
+# MeetMind core services. Dev: `make up` (uses compose.dev.yml too). GPU: add compose.gpu.yml.
+name: meetmind
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-meetmind}
+      POSTGRES_USER: ${POSTGRES_USER:-meetmind}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-meetmind}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-meetmind} -d ${POSTGRES_DB:-meetmind}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  storage:
+    # SeaweedFS single-node S3-compatible object store (Apache-2.0).
+    image: chrislusf/seaweedfs:3.97
+    command: >
+      server -s3 -dir=/data -ip=storage -ip.bind=0.0.0.0
+      -s3.port=8333 -master.port=9333 -volume.port=8080 -filer.port=8888
+      -s3.config=/etc/seaweedfs/s3.json -volume.max=0 -master.volumeSizeLimitMB=1024
+    volumes:
+      - storage-data:/data
+      - ./seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8333/status >/dev/null 2>&1 || wget -qO- http://127.0.0.1:9333/cluster/status >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  api:
+    # Production API container (dev runs the API natively via `make api`). Enable with --profile app.
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.api
+    image: meetmind-api:local
+    profiles: ["app"]
+    env_file: ../../.env
+    environment:
+      MM_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-meetmind}:${POSTGRES_PASSWORD:-meetmind}@postgres:5432/${POSTGRES_DB:-meetmind}
+      MM_REDIS_URL: redis://redis:6379/0
+      MM_S3_ENDPOINT_URL: http://storage:8333
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      storage:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  storage-data:

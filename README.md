@@ -1,0 +1,73 @@
+# MeetMind
+
+Self-hosted AI meeting assistant: records meetings (bot, browser recorder, or upload), transcribes
+them with an open-weight speech model on your own GPU, separates and names speakers, and produces
+evidence-backed summaries, decisions, and action items. Built to replace Fireflies.ai for internal
+daily meetings with no per-seat fees and no audio leaving your infrastructure.
+
+Status: **Phase 0 (foundation) complete; Phase 1 (upload-to-transcript) in progress.** See
+`docs/DEVELOPMENT_PLAN.md` for the live checklist and `docs/ARCHITECTURE.md` for design decisions.
+
+## Stack
+
+- Backend: Python 3.12, FastAPI, SQLAlchemy 2 (async), Alembic, PostgreSQL 17 (+pgvector), Redis
+- Processing: ONNX Runtime (NVIDIA Parakeet TDT via onnx-asr), Silero VAD, pyannote diarization, Ollama LLM
+- Frontend: Vite, React 19, TypeScript, Tailwind 4, Radix primitives, TanStack Query
+- Storage: any S3-compatible store (SeaweedFS in Compose)
+- Capture: Attendee bot engine as an unmodified sidecar (Phase 5)
+- Deployment: Docker Compose (Linux + NVIDIA Container Toolkit); development through WSL2 on Windows
+
+## Quick start (development, WSL2 Ubuntu)
+
+1. One-time system setup (Docker Engine, Compose, ffmpeg, Node, NVIDIA Container Toolkit), as root:
+
+   ```powershell
+   wsl -u root -e bash /mnt/d/AI_Meeting_Assistant/infra/scripts/wsl-setup.sh
+   ```
+
+   Then open a new WSL shell so the `docker` group applies. Install `uv` for your user if missing:
+   `curl -LsSf https://astral.sh/uv/install.sh | sh`.
+
+2. Configure and start infrastructure:
+
+   ```bash
+   cd /mnt/d/AI_Meeting_Assistant
+   cp .env.example .env            # set MM_SECRET_KEY (openssl rand -hex 32)
+   make up                         # postgres, redis, object storage
+   make sync                       # backend venv at ~/.venvs/meetmind
+   make migrate
+   make api                        # http://localhost:8000/api/docs
+   ```
+
+3. Frontend (Node 24, from Windows or WSL):
+
+   ```bash
+   cd frontend && npm install && npm run dev   # http://localhost:5173 (proxies /api to :8000)
+   ```
+
+4. Open http://localhost:5173 and complete the one-time setup page (organization + first admin).
+   Public registration is off by default; invite people from **People & invites**.
+
+## Tests
+
+```bash
+make test        # backend unit + integration (integration needs Docker for testcontainers)
+make lint        # ruff + mypy
+cd frontend && npm run typecheck && npm run lint && npm test
+```
+
+## Repository layout
+
+```
+backend/     FastAPI API, worker, CLI (package `meetmind`), Alembic migrations, tests
+frontend/    Vite + React SPA
+infra/       Docker Compose, Dockerfiles, setup scripts, Attendee sidecar config
+docs/        Architecture decision log, development plan, deployment, models, security, privacy
+benchmarks/  Evaluation datasets (manifests) and reports (Phase 8)
+```
+
+## License and third-party components
+
+MeetMind itself is proprietary to the operating company. Bundled and downloaded components keep
+their own licenses (Parakeet CC-BY-4.0, pyannote community-1 CC-BY-4.0, Silero MIT, Qwen Apache-2.0,
+Attendee ELv2, SeaweedFS Apache-2.0). See `docs/MODELS.md` once models are integrated.
