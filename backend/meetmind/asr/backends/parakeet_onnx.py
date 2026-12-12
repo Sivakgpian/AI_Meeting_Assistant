@@ -1,0 +1,111 @@
+"""NVIDIA Parakeet TDT through onnx-asr + ONNX Runtime (CPU or CUDA execution provider)."""
+
+from __future__ import annotations
+
+import gc
+import time
+from typing import Any
+
+import numpy as np
+
+from meetmind.asr.types import ASRCapabilities, ASRChunkResult, AudioChunkData
+from meetmind.asr.words import tokens_to_words
+from meetmind.core.logging import get_logger
+
+log = get_logger(__name__)
+
+
+class ParakeetOnnxBackend:
+    name = "parakeet_onnx"
+    capabilities = ASRCapabilities(
+        word_timestamps=True,
+        phrase_boosting=False,
+        streaming=False,
+        max_chunk_s=60,
+        min_gpu_mb=1500,
+    )
+
+    def __init__(
+        self, model_id: str = "nemo-parakeet-tdt-0.6b-v3", quantization: str | None = "int8"
+    ) -> None:
+        self.model_id = model_id
+        self.quantization = quantization
+        self._model: Any = None
+        self.device = "cpu"
+        self.load_s: float | None = None
+
+    def load(self, device: str) -> None:
+        import onnx_asr
+        import onnxruntime as ort
+
+        providers: list[Any]
+        if device == "cuda" and "CUDAExecutionProvider" in ort.get_available_providers():
+            providers = [
+                ("CUDAExecutionProvider", {"arena_extend_strategy": "kSameAsRequested"}),
+                "CPUExecutionProvider",
+            ]
+            self.device = "cuda"
+        else:
+            providers = ["CPUExecutionProvider"]
+            self.device = "cpu"
+        sess = ort.SessionOptions()
+        sess.intra_op_num_threads = 0  # let ORT pick
+        t0 = time.perf_counter()
+        base = onnx_asr.load_model(
+            self.model_id,
+            quantization=self.quantization if self.device == "cpu" else None,
+            providers=providers,
+            sess_options=sess,
+        )
+        self._model = base.with_timestamps()
+        self.load_s = round(time.perf_counter() - t0, 2)
+        log.info(
+            "asr.loaded",
+            backend=self.name,
+            model=self.model_id,
+            device=self.device,
+            quant=self.quantization,
+            load_s=self.load_s,
+        )
+
+    def unload(self) -> None:
+        self._model = None
+        gc.collect()
+
+    def transcribe_chunks(
+        self,
+        chunks: list[AudioChunkData],
+        *,
+        boost_phrases: list[str] | None = None,
+        batch_size: int = 4,
+    ) -> list[ASRChunkResult]:
+        if self._model is None:
+            raise RuntimeError("Backend not loaded")
+        results: list[ASRChunkResult] = []
+        for i in range(0, len(chunks), batch_size):
+            batch = chunks[i : i + batch_size]
+            waveforms = [np.asarray(c.samples, dtype=np.float32) for c in batch]
+            t0 = time.perf_counter()
+            outputs = self._model.recognize(
+                waveforms, sample_rate=batch[0].sample_rate, batch_size=len(batch)
+            )
+            if hasattr(outputs, "tokens"):
+                outputs = [outputs]
+            else:
+                outputs = list(outputs)  # list or generator of results
+            elapsed = time.perf_counter() - t0
+            for out in outputs:
+                words = tokens_to_words(
+                    out.tokens,
+                    out.timestamps,
+                    getattr(out, "end_timestamps", None),
+                    getattr(out, "logprobs", None),
+                )
+                results.append(
+                    ASRChunkResult(
+                        words=words,
+                        text=out.text,
+                        metrics={"infer_s": round(elapsed / len(batch), 3)},
+                    )
+                )
+        return results

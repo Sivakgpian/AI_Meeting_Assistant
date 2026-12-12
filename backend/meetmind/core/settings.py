@@ -49,15 +49,26 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
 
     # Object storage
+    storage_backend: Literal["s3", "local"] = "s3"
+    local_storage_root: str = "./data/storage"
     s3_endpoint_url: str = "http://localhost:8333"
+    s3_public_endpoint_url: str | None = None  # host the browser uses for presigned URLs
     s3_bucket: str = "meetmind"
     s3_access_key: str = "meetmind"
     s3_secret_key: str = "meetmind-dev-secret"  # noqa: S105 (dev default, overridden in prod)
     s3_region: str = "us-east-1"
     s3_presign_ttl_s: int = 600
 
+    # Uploads
+    max_upload_bytes: int = 4 * 1024 * 1024 * 1024
+    work_dir: str = "/tmp/meetmind/work"  # noqa: S108 (scratch space for ffmpeg/model IO)
+
     # Processing
     device: Literal["auto", "cuda", "cpu"] = "auto"
+    asr_quantization: str | None = "int8"  # onnx-asr quantization variant (None = fp32)
+    worker_poll_s: float = 2.0
+    job_lease_s: int = 600
+    job_heartbeat_s: int = 30
     gpu_budget_mb: int = 3500
     residency: Literal["per_stage", "resident"] = "per_stage"
     asr_backend: str = "parakeet_onnx"

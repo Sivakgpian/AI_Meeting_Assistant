@@ -12,7 +12,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from meetmind import __version__
-from meetmind.api.routers import audit, auth, health, invites, teams, users
+from meetmind.api import ws
+from meetmind.api.routers import audit, auth, health, invites, jobs, meetings, teams, uploads, users
 from meetmind.core.errors import MeetMindError
 from meetmind.core.logging import configure_logging, get_logger
 from meetmind.core.redis import close_redis
@@ -43,6 +44,7 @@ def create_app() -> FastAPI:
         title="MeetMind API",
         version=__version__,
         lifespan=lifespan,
+        max_body_size=settings.max_upload_bytes + (1 << 20),
         docs_url="/api/docs",
         redoc_url=None,
         openapi_url="/api/openapi.json",
@@ -69,6 +71,10 @@ def create_app() -> FastAPI:
         teams.router,
         invites.router,
         audit.router,
+        meetings.router,
+        uploads.router,
+        jobs.router,
+        ws.router,
     ):
         app.include_router(router, prefix=API_PREFIX)
 

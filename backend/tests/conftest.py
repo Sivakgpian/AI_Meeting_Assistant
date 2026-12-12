@@ -4,6 +4,7 @@ when Docker is available; otherwise they are skipped with a clear reason."""
 from __future__ import annotations
 
 import os
+import tempfile
 from collections.abc import AsyncIterator, Iterator
 from typing import TYPE_CHECKING
 
@@ -15,6 +16,10 @@ if TYPE_CHECKING:
 os.environ.setdefault("MM_SECRET_KEY", "test-secret-key-0123456789abcdef")
 os.environ.setdefault("MM_ENV", "test")
 os.environ.setdefault("MM_ALLOW_REGISTRATION", "false")
+os.environ.setdefault("MM_STORAGE_BACKEND", "local")
+os.environ.setdefault("MM_LOCAL_STORAGE_ROOT", tempfile.mkdtemp(prefix="meetmind-storage-"))
+os.environ.setdefault("MM_WORK_DIR", tempfile.mkdtemp(prefix="meetmind-work-"))
+os.environ.setdefault("MM_DEVICE", "cpu")
 
 
 def _docker_available() -> bool:
@@ -122,8 +127,10 @@ async def truncate_db(migrated_db: None) -> AsyncIterator[None]:
     async with get_session_factory()() as session:
         await session.execute(
             text(
-                "TRUNCATE audit_log, invites, team_memberships, teams, refresh_tokens, "
-                "auth_identities, users, organizations CASCADE"
+                "TRUNCATE job_stages, jobs, transcript_words, transcript_segments, "
+                "transcript_versions, recordings, meetings, audit_log, invites, "
+                "team_memberships, teams, refresh_tokens, auth_identities, users, "
+                "organizations CASCADE"
             )
         )
         await session.commit()

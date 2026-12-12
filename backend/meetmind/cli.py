@@ -69,6 +69,24 @@ def setup_admin(
 
 
 @app.command()
+def worker(once: bool = typer.Option(False, help="Process at most one job, then exit")) -> None:
+    """Run the processing worker (GPU or CPU, see MM_DEVICE)."""
+    from meetmind.worker.main import main
+
+    processed = main(once=once)
+    typer.echo(f"Processed {processed} job(s)")
+
+
+@app.command("system-info")
+def system_info() -> None:
+    """Show GPU/driver/provider detection as the worker sees it."""
+    from meetmind.pipeline.gpu import gpu_info, resolve_device
+
+    typer.echo(gpu_info())
+    typer.echo(resolve_device())
+
+
+@app.command()
 def api(host: str = "0.0.0.0", port: int = 8000, reload: bool = False) -> None:  # noqa: S104
     """Run the API server."""
     import uvicorn

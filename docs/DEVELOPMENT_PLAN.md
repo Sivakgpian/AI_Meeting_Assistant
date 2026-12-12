@@ -21,8 +21,12 @@ Updated: 2026-12-12.
 - [x] Docs: README, ARCHITECTURE decision log (D-001..D-012), SECURITY, PRIVACY
 - [x] Production API image (`infra/docker/Dockerfile.api`, multi-stage with SPA) and `api` compose service (profile `app`)
 - [x] Unit tests pass (10), ruff + mypy clean, committed as 498d57f
-- [!] Docker in WSL2: `infra/scripts/wsl-setup.sh` must be run by the user as root (automated install was blocked by the permission classifier). Integration tests, `make up`, migrations, and the browser walkthrough wait on this.
-- [ ] Run integration tests (testcontainers) and the compose stack; complete setup in the browser; fix findings
+- [x] Docker Engine, Compose, ffmpeg, Node, NVIDIA Container Toolkit installed in WSL2 (user ran `infra/scripts/wsl-setup.sh`)
+- [x] Compose core stack up (postgres healthy, redis healthy, SeaweedFS bucket created, presigned URL roundtrip OK); migration 0001 applied
+- [x] Integration tests pass against real Postgres + Redis (testcontainers); full suite 23 passed; fixes: NoDecode for comma-separated env lists, per-test engine/redis reset, removed deprecated ORJSONResponse
+- [x] API readiness verified at `/api/v1/health/ready`; Vite dev server proxies `/api` to the WSL API
+- [ ] Browser walkthrough by the user: `/setup` -> create team -> invite -> accept in a private window
+- [!] GPU inside containers needs the NVIDIA Windows driver >= 570 (currently 529.04): `nvidia-container-cli: requirement error: unsatisfied condition: cuda>=12.8`. CPU path unaffected.
 
 ## Phase 1: Upload-to-transcript (first major milestone)
 
