@@ -6,7 +6,9 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Mic,
   Moon,
+  Upload,
   Settings,
   ShieldCheck,
   Sun,
@@ -30,6 +32,8 @@ import {
 
 const nav = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
+  { to: "/meetings", label: "Meetings", icon: Mic },
+  { to: "/upload", label: "Upload", icon: Upload },
   { to: "/teams", label: "Teams", icon: Users },
 ];
 

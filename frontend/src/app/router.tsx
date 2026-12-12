@@ -8,6 +8,9 @@ import { SetupPage } from "@/pages/auth/SetupPage";
 import { AuditPage } from "@/pages/admin/AuditPage";
 import { UsersPage } from "@/pages/admin/UsersPage";
 import { DashboardPage } from "@/pages/DashboardPage";
+import { MeetingDetailPage } from "@/pages/meetings/MeetingDetailPage";
+import { MeetingsPage } from "@/pages/meetings/MeetingsPage";
+import { UploadPage } from "@/pages/meetings/UploadPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { TeamDetailPage } from "@/pages/teams/TeamDetailPage";
@@ -37,6 +40,9 @@ export const router = createBrowserRouter([
             element: <AppShell />,
             children: [
               { path: "/", element: <DashboardPage /> },
+              { path: "/meetings", element: <MeetingsPage /> },
+              { path: "/meetings/:meetingId", element: <MeetingDetailPage /> },
+              { path: "/upload", element: <UploadPage /> },
               { path: "/teams", element: <TeamsPage /> },
               { path: "/teams/:teamId", element: <TeamDetailPage /> },
               { path: "/settings", element: <SettingsPage /> },

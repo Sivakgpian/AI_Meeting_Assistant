@@ -1,15 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { http } from "@/lib/api";
 import type {
+  AudioUrl,
   AuditEntry,
   Health,
   Invite,
+  Job,
+  Meeting,
+  MeetingDetail,
+  MeetingList,
   Page,
+  Peaks,
   SetupStatus,
   Team,
   TeamMember,
   TeamRole,
+  Transcript,
+  TranscriptVersion,
   User,
+  WorkerSystem,
 } from "@/lib/types";
 
 export const keys = {
@@ -153,5 +162,179 @@ export function useUpdateUser() {
 export function useChangePassword() {
   return useMutation({
     mutationFn: (body: { current_password: string; new_password: string }) => http.post("/auth/password", body),
+  });
+}
+
+// --- Meetings -------------------------------------------------------------------------------
+
+export interface MeetingFilters {
+  team_id?: string;
+  status?: string;
+  platform?: string;
+  q?: string;
+}
+
+export const meetingKeys = {
+  all: ["meetings"] as const,
+  list: (filters: MeetingFilters) => ["meetings", "list", filters] as const,
+  detail: (id: string) => ["meetings", id] as const,
+  transcript: (id: string, version?: string | null) => ["meetings", id, "transcript", version ?? "current"] as const,
+  versions: (id: string) => ["meetings", id, "versions"] as const,
+  peaks: (id: string) => ["meetings", id, "peaks"] as const,
+  audio: (id: string) => ["meetings", id, "audio"] as const,
+  job: (id: string) => ["jobs", id] as const,
+  system: ["jobs", "system"] as const,
+};
+
+function toQuery(params: Record<string, string | number | undefined | null>) {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+  const s = qs.toString();
+  return s ? `?${s}` : "";
+}
+
+export function useMeetings(filters: MeetingFilters, cursor?: string | null) {
+  return useQuery({
+    queryKey: [...meetingKeys.list(filters), cursor ?? ""],
+    queryFn: () => http.get<MeetingList>(`/meetings${toQuery({ ...filters, cursor, limit: 25 })}`),
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useRecentMeetings(limit = 6) {
+  return useQuery({
+    queryKey: ["meetings", "recent", limit],
+    queryFn: () => http.get<MeetingList>(`/meetings?limit=${limit}`),
+    refetchInterval: (query) =>
+      query.state.data?.items.some((m) => m.status === "processing" || m.status === "uploaded") ? 5000 : false,
+  });
+}
+
+export function useMeeting(id: string) {
+  return useQuery({
+    queryKey: meetingKeys.detail(id),
+    queryFn: () => http.get<MeetingDetail>(`/meetings/${id}`),
+    refetchInterval: (query) => (query.state.data?.status === "processing" ? 4000 : false),
+  });
+}
+
+export function useTranscript(id: string, version?: string | null, enabled = true) {
+  return useQuery({
+    queryKey: meetingKeys.transcript(id, version),
+    queryFn: () => http.get<Transcript>(`/meetings/${id}/transcript${toQuery({ version })}`),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+export function useVersions(id: string, enabled = true) {
+  return useQuery({
+    queryKey: meetingKeys.versions(id),
+    queryFn: () => http.get<TranscriptVersion[]>(`/meetings/${id}/versions`),
+    enabled,
+  });
+}
+
+export function usePeaks(id: string, enabled = true) {
+  return useQuery({
+    queryKey: meetingKeys.peaks(id),
+    queryFn: () => http.get<Peaks>(`/meetings/${id}/peaks`),
+    enabled,
+    staleTime: Infinity,
+  });
+}
+
+export function useAudioUrl(id: string, enabled = true) {
+  return useQuery({
+    queryKey: meetingKeys.audio(id),
+    queryFn: () => http.get<AudioUrl>(`/meetings/${id}/audio`),
+    enabled,
+    staleTime: 8 * 60_000,
+    refetchInterval: 8 * 60_000, // presigned URL lives 10 min
+  });
+}
+
+export function useJob(id: string | null | undefined, live: boolean) {
+  return useQuery({
+    queryKey: meetingKeys.job(id ?? ""),
+    queryFn: () => http.get<Job>(`/jobs/${id}`),
+    enabled: !!id,
+    refetchInterval: live ? 3000 : false,
+  });
+}
+
+export function useWorkerSystem(enabled: boolean) {
+  return useQuery({ queryKey: meetingKeys.system, queryFn: () => http.get<WorkerSystem>("/jobs/system"), enabled, refetchInterval: 15_000 });
+}
+
+export function useUpdateMeeting(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Partial<Pick<Meeting, "title" | "team_id" | "visibility" | "platform" | "starts_at">>) =>
+      http.patch<Meeting>(`/meetings/${id}`, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: meetingKeys.detail(id) });
+      qc.invalidateQueries({ queryKey: meetingKeys.all });
+    },
+  });
+}
+
+export function useDeleteMeeting() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => http.delete(`/meetings/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: meetingKeys.all }),
+  });
+}
+
+export function useReprocess(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (from_stage: string) => http.post<Job>(`/meetings/${id}/reprocess`, { from_stage }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: meetingKeys.detail(id) });
+      qc.invalidateQueries({ queryKey: meetingKeys.all });
+    },
+  });
+}
+
+export function useEditSegment(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ segmentId, text }: { segmentId: string; text: string }) =>
+      http.patch<Transcript>(`/meetings/${id}/segments/${segmentId}`, { text }),
+    onSuccess: (data) => {
+      qc.setQueryData(meetingKeys.transcript(id, null), data);
+      qc.invalidateQueries({ queryKey: meetingKeys.versions(id) });
+      qc.invalidateQueries({ queryKey: meetingKeys.detail(id) });
+    },
+  });
+}
+
+export function useRestoreVersion(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (versionId: string) => http.post<TranscriptVersion>(`/meetings/${id}/versions/${versionId}/restore`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: meetingKeys.versions(id) });
+      qc.invalidateQueries({ queryKey: meetingKeys.transcript(id, null) });
+      qc.invalidateQueries({ queryKey: meetingKeys.detail(id) });
+    },
+  });
+}
+
+export function useCancelJob() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (jobId: string) => http.post(`/jobs/${jobId}/cancel`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: meetingKeys.all }),
+  });
+}
+
+export function useRetryJob() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (jobId: string) => http.post<Job>(`/jobs/${jobId}/retry`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: meetingKeys.all }),
   });
 }

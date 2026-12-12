@@ -1,8 +1,10 @@
 import { Link } from "react-router";
-import { ArrowRight, Users, UserPlus, Activity } from "lucide-react";
+import { ArrowRight, Mic, Upload, Users, UserPlus, Activity } from "lucide-react";
 import { useAuth } from "@/lib/auth";
-import { useHealth, useTeams, useUsers } from "@/lib/queries";
+import { useHealth, useRecentMeetings, useTeams, useUsers } from "@/lib/queries";
+import { formatDuration } from "@/lib/utils";
 import { PageHeader } from "@/app/shell";
+import { MeetingRow } from "@/pages/meetings/MeetingsPage";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -26,18 +28,27 @@ export function DashboardPage() {
   const teams = useTeams();
   const users = useUsers();
   const health = useHealth();
+  const recent = useRecentMeetings(6);
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const myTeams = teams.data?.filter((t) => t.my_role) ?? [];
+  const totalSeconds = (recent.data?.items ?? []).reduce((n, m) => n + (m.duration_s ?? 0), 0);
+  const processing = (recent.data?.items ?? []).filter((m) => m.status === "processing" || m.status === "uploaded").length;
 
   return (
     <>
       <PageHeader
         title={`${greeting}, ${user.name.split(" ")[0]}`}
-        description={`${org?.name ?? "Your organization"} on MeetMind. Meeting capture and transcription arrive in the next milestone; teams and access are ready now.`}
+        description={`${org?.name ?? "Your organization"} on MeetMind.`}
+        actions={
+          <Button asChild>
+            <Link to="/upload"><Upload /> Upload recording</Link>
+          </Button>
+        }
       />
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Stat label="People" value={users.data?.length ?? "–"} hint="active and invited members" />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Stat label="Meetings" value={recent.data?.total ?? "–"} hint={processing ? `${processing} processing now` : "all you can access"} />
+        <Stat label="Recorded time" value={totalSeconds ? formatDuration(totalSeconds) : "–"} hint="across the latest meetings" />
         <Stat label="Teams" value={teams.data?.length ?? "–"} hint={`${myTeams.length} you belong to`} />
         <Stat
           label="System"
@@ -46,41 +57,52 @@ export function DashboardPage() {
         />
       </div>
 
+      <Card className="mt-6">
+        <CardHeader className="flex-row items-center justify-between">
+          <div>
+            <CardTitle className="flex items-center gap-2"><Mic className="size-4 text-fg-muted" /> Recent meetings</CardTitle>
+            <CardDescription>Newest first, with live processing status.</CardDescription>
+          </div>
+          <Button asChild variant="ghost" size="sm">
+            <Link to="/meetings">All meetings <ArrowRight /></Link>
+          </Button>
+        </CardHeader>
+        <CardContent className="p-0">
+          {recent.data?.items.length ? (
+            <div className="divide-y divide-border border-t border-border">
+              {recent.data.items.map((m) => <MeetingRow key={m.id} meeting={m} />)}
+            </div>
+          ) : (
+            <div className="border-t border-border p-6 text-center text-sm text-fg-muted">
+              No meetings yet. <Link to="/upload" className="text-primary hover:underline">Upload a recording</Link> to get the first transcript.
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Your teams</CardTitle>
-            <CardDescription>Meetings will be scoped to teams; set them up first.</CardDescription>
+            <CardDescription>Meetings are scoped to teams.</CardDescription>
           </CardHeader>
           <CardContent>
             {myTeams.length === 0 ? (
               <div className="rounded-md border border-dashed border-border-strong p-4 text-sm text-fg-muted">
                 You are not in any team yet.{" "}
-                {user.is_org_admin ? (
-                  <Link to="/teams" className="text-primary hover:underline">
-                    Create one
-                  </Link>
-                ) : (
-                  "Ask an admin to add you."
-                )}
+                {user.is_org_admin ? <Link to="/teams" className="text-primary hover:underline">Create one</Link> : "Ask an admin to add you."}
               </div>
             ) : (
               <ul className="divide-y divide-border">
                 {myTeams.map((team) => (
                   <li key={team.id}>
                     <Link to={`/teams/${team.id}`} className="flex items-center gap-3 py-2.5 hover:text-primary">
-                      <span className="flex size-8 items-center justify-center rounded-md bg-bg-subtle text-fg-muted">
-                        <Users className="size-4" />
-                      </span>
+                      <span className="flex size-8 items-center justify-center rounded-md bg-bg-subtle text-fg-muted"><Users className="size-4" /></span>
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-sm font-medium">{team.name}</div>
-                        <div className="text-xs text-fg-subtle">
-                          {team.member_count} member{team.member_count === 1 ? "" : "s"}
-                        </div>
+                        <div className="text-xs text-fg-subtle">{team.member_count} member{team.member_count === 1 ? "" : "s"}</div>
                       </div>
-                      <Badge variant={team.my_role === "team_admin" ? "primary" : "default"}>
-                        {team.my_role === "team_admin" ? "Team admin" : "Member"}
-                      </Badge>
+                      <Badge variant={team.my_role === "team_admin" ? "primary" : "default"}>{team.my_role === "team_admin" ? "Team admin" : "Member"}</Badge>
                       <ArrowRight className="size-4 text-fg-subtle" />
                     </Link>
                   </li>
@@ -111,34 +133,23 @@ export function DashboardPage() {
             </ul>
             {user.is_org_admin ? (
               <Button asChild variant="outline" size="sm" className="mt-3">
-                <Link to="/admin/users">
-                  <UserPlus /> Invite people
-                </Link>
+                <Link to="/admin/users"><UserPlus /> Invite people</Link>
               </Button>
             ) : null}
           </CardContent>
         </Card>
       </div>
 
-      {user.is_org_admin ? (
+      {user.is_org_admin && (recent.data?.total ?? 0) === 0 ? (
         <Card className="mt-6">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Activity className="size-4 text-fg-muted" /> Rollout checklist
-            </CardTitle>
-            <CardDescription>What to do before the first meeting is processed.</CardDescription>
+            <CardTitle className="flex items-center gap-2"><Activity className="size-4 text-fg-muted" /> Rollout checklist</CardTitle>
           </CardHeader>
           <CardContent>
             <ol className="list-decimal space-y-1.5 pl-5 text-sm text-fg-muted">
-              <li>
-                Create a team for each group that meets regularly (<Link to="/teams" className="text-primary hover:underline">Teams</Link>).
-              </li>
-              <li>
-                Invite teammates and assign team admins (<Link to="/admin/users" className="text-primary hover:underline">People & invites</Link>).
-              </li>
-              <li>
-                Review the <Link to="/admin/audit" className="text-primary hover:underline">audit log</Link> to confirm sign-ins are recorded.
-              </li>
+              <li>Create a team for each group that meets regularly (<Link to="/teams" className="text-primary hover:underline">Teams</Link>).</li>
+              <li>Invite teammates and assign team admins (<Link to="/admin/users" className="text-primary hover:underline">People & invites</Link>).</li>
+              <li>Upload a past recording to check transcription quality (<Link to="/upload" className="text-primary hover:underline">Upload</Link>).</li>
             </ol>
           </CardContent>
         </Card>

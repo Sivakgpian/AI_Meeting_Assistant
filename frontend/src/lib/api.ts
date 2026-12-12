@@ -121,6 +121,43 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
+/** Multipart upload with progress (fetch has no upload progress; XHR does). */
+export function uploadWithProgress<T>(
+  path: string,
+  form: FormData,
+  onProgress: (fraction: number) => void,
+  signal?: AbortSignal,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_BASE}${path}`);
+    xhr.withCredentials = true;
+    if (accessToken) xhr.setRequestHeader("Authorization", `Bearer ${accessToken}`);
+    xhr.setRequestHeader("X-Requested-With", "MeetMind");
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress(e.loaded / e.total);
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(JSON.parse(xhr.responseText) as T);
+      } else {
+        let err: ApiError;
+        try {
+          const body = JSON.parse(xhr.responseText) as { error?: { code: string; message: string } };
+          err = new ApiError(xhr.status, body.error?.code ?? "http_error", body.error?.message ?? xhr.statusText);
+        } catch {
+          err = new ApiError(xhr.status, "http_error", xhr.statusText || `HTTP ${xhr.status}`);
+        }
+        reject(err);
+      }
+    };
+    xhr.onerror = () => reject(new ApiError(0, "network_error", "Upload failed: network error"));
+    xhr.onabort = () => reject(new ApiError(0, "aborted", "Upload cancelled"));
+    signal?.addEventListener("abort", () => xhr.abort());
+    xhr.send(form);
+  });
+}
+
 export const http = {
   get: <T>(path: string, options?: RequestOptions) => api<T>(path, { ...options, method: "GET" }),
   post: <T>(path: string, body?: unknown, options?: RequestOptions) =>

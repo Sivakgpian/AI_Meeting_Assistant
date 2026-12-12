@@ -30,16 +30,19 @@ Updated: 2026-12-12.
 
 ## Phase 1: Upload-to-transcript (first major milestone)
 
-- [ ] SeaweedFS storage service + `S3Storage` (boto3, presigned GET)
-- [ ] Meetings, recordings, transcript_versions, segments, words, jobs, job_stages (migration 0002)
-- [ ] Streamed, resumable upload endpoint
-- [ ] Postgres-backed job queue (SKIP LOCKED lease, heartbeat, retries) + worker loop
-- [ ] Stages: preprocess (original + per-channel + mono + peaks), vad (Silero), asr (`parakeet_onnx` with VAD-bounded chunks + overlap reconciliation), index
-- [ ] GPU memory sampling per stage; CPU fallback
-- [ ] WebSocket progress
-- [ ] Meeting page: waveform player, synced transcript, version selector, inline edit (`user_edited` version), reprocess
-- [ ] Tests: chunk packing/reconciliation, leasing, upload-to-transcript integration, CPU pipeline fixture
-- [!] GPU acceleration in dev waits on the NVIDIA driver update (529.04 -> 580+)
+- [x] Storage abstraction: `S3Storage` (boto3, multipart streaming, presigned GET, prefix delete) + `LocalStorage` for tests; SeaweedFS bucket in compose
+- [x] Migration 0002: meetings, recordings, transcript_versions, transcript_segments, transcript_words, jobs, job_stages
+- [x] Streamed upload endpoint (`POST /uploads`, 4 GB limit, type allow-list, per-speaker-channel flag). Resumable chunked upload deferred to the browser recorder (Phase 5)
+- [x] Postgres-backed job queue (`FOR UPDATE SKIP LOCKED`, 10-min lease, 30 s heartbeat, backoff retries, cooperative cancel) + worker loop + `meetmind worker` CLI
+- [x] Stages: preprocess (original kept, per-channel WAVs before any downmix, mono 16 kHz, waveform peaks), vad (Silero via onnx-asr, CPU), asr (`parakeet_onnx`, VAD-bounded chunks with 5 s overlap + reconciliation, subword->word timestamps with confidence), index
+- [x] Immutable transcript versions: `asr_raw` from the worker, `user_edited` from segment edits, restore any version as current
+- [x] GPU memory sampling per stage (nvidia-smi), device resolution with CPU fallback, `meetmind system-info`
+- [x] WebSocket progress (`/api/v1/ws`, Redis pub/sub, snapshot on subscribe), job progress persisted
+- [x] API: meetings list (filters, cursor), detail, patch, delete (purges storage), audio presigned URL (audited), peaks, transcript, versions, restore, segment edit, reprocess; jobs list/get/cancel/retry/system
+- [x] Frontend: meetings list with filters, upload page with drag-drop + progress, meeting page with canvas waveform player (click-to-seek, speed, J/L/Space), word-synced transcript (only the active row re-renders), find-in-transcript, follow-playback toggle, version history + restore, inline edit, stage timeline with live progress, reprocess menu, edit details, delete; dashboard shows recent meetings
+- [x] Tests: chunk planning/reconciliation (8), tokens->words + segmenter (4), end-to-end pipeline on a LibriSpeech clip (upload -> worker -> transcript -> reprocess with stage reuse -> edit -> restore -> delete). Full suite: 28 passed. CI runs `-m "not models"`
+- [ ] Manual check with a real 30-60 min company meeting recording (quality + timing on CPU)
+- [!] GPU acceleration in dev waits on the NVIDIA driver update (529.04 -> 580+); `uv sync --extra gpu` afterwards installs onnxruntime-gpu
 
 ## Phase 2: Diarization
 
