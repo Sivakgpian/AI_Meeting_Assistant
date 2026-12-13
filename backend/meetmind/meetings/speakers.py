@@ -18,16 +18,23 @@ class ResolvedSpeakers:
     users: dict[str, User]
 
 
-async def load_speakers(session: AsyncSession, meeting_id: str) -> ResolvedSpeakers:
-    rows = list(
-        (
-            await session.scalars(
-                select(MeetingSpeaker)
-                .where(MeetingSpeaker.meeting_id == meeting_id)
-                .order_by(MeetingSpeaker.order_index)
-            )
-        ).all()
+async def load_speakers(
+    session: AsyncSession, meeting_id: str, *, for_update: bool = False
+) -> ResolvedSpeakers:
+    """Load every speaker row of a meeting and resolve merge chains.
+
+    With `for_update=True` the rows are locked (`SELECT ... FOR UPDATE`) for the rest of the
+    transaction and refreshed from the database, so a writer that waited on another writer's
+    lock sees the committed `merged_into_id` pointers rather than its own stale snapshot.
+    """
+    stmt = (
+        select(MeetingSpeaker)
+        .where(MeetingSpeaker.meeting_id == meeting_id)
+        .order_by(MeetingSpeaker.order_index)
     )
+    if for_update:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    rows = list((await session.scalars(stmt)).all())
     by_id = {r.id: r for r in rows}
     by_key: dict[str, MeetingSpeaker] = {}
     for r in rows:
@@ -42,6 +49,8 @@ async def load_speakers(session: AsyncSession, meeting_id: str) -> ResolvedSpeak
 
 
 def resolve(row: MeetingSpeaker, by_id: dict[str, MeetingSpeaker]) -> MeetingSpeaker:
+    """Follow `merged_into_id` to the final speaker. `seen` guarantees termination even if a
+    cycle ever reached the database (every iteration adds a new id from a finite set)."""
     seen: set[str] = set()
     cur = row
     while cur.merged_into_id and cur.merged_into_id in by_id and cur.id not in seen:
@@ -74,10 +83,14 @@ async def merge_speakers(
 ) -> MeetingSpeaker:
     if source_id == into_id:
         raise ValidationError("Cannot merge a speaker into itself")
-    source = await get_speaker(session, meeting_id, source_id)
-    target = await get_speaker(session, meeting_id, into_id)
-    resolved = await load_speakers(session, meeting_id)
+    # Lock the meeting's speaker rows before reading them: two concurrent merges (A->B, B->A)
+    # would otherwise both pass the cycle check on their own snapshots and persist a cycle.
+    resolved = await load_speakers(session, meeting_id, for_update=True)
     by_id = {r.id: r for r in resolved.rows}
+    source = by_id.get(source_id)
+    target = by_id.get(into_id)
+    if source is None or target is None:
+        raise NotFoundError("Speaker not found")
     root_target = resolve(target, by_id)
     if root_target.id == source.id:
         raise ValidationError("That would create a merge cycle")
@@ -93,7 +106,11 @@ async def merge_speakers(
 async def unmerge_speaker(
     session: AsyncSession, meeting_id: str, speaker_id: str
 ) -> MeetingSpeaker:
-    speaker = await get_speaker(session, meeting_id, speaker_id)
+    # Same lock as merge_speakers so an unmerge cannot interleave with a concurrent merge.
+    resolved = await load_speakers(session, meeting_id, for_update=True)
+    speaker = next((r for r in resolved.rows if r.id == speaker_id), None)
+    if speaker is None:
+        raise NotFoundError("Speaker not found")
     speaker.merged_into_id = None
     await session.flush()
     return speaker

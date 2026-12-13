@@ -26,7 +26,7 @@ class PreprocessStage:
     async def outputs_present(self, ctx: StageContext) -> bool:
         normalized = await ctx.recording(RecordingKind.normalized)
         peaks = await ctx.recording(RecordingKind.peaks)
-        return bool(normalized and peaks and ctx.storage.exists(normalized.storage_key))
+        return bool(normalized and peaks and await ctx.exists(normalized.storage_key))
 
     async def run(self, ctx: StageContext) -> dict[str, Any]:
         original = await ctx.recording(RecordingKind.original)
@@ -50,7 +50,7 @@ class PreprocessStage:
         # Remove derived artefacts from earlier runs (idempotent re-run).
         for kind in (RecordingKind.channel, RecordingKind.normalized, RecordingKind.peaks):
             for old in await ctx.recordings(kind):
-                ctx.storage.delete(old.storage_key)
+                await ctx.delete(old.storage_key)
                 await ctx.session.delete(old)
         await ctx.session.flush()
 
@@ -63,6 +63,19 @@ class PreprocessStage:
             "probe_s": round(t_probe.elapsed, 3),
         }
 
+        # "One speaker per channel" only means something for multi-channel files. A mono file
+        # keeps the request on record but falls back to diarization.
+        requested_mode = (original.channel_map or {}).get("mode", "mixed")
+        derived_map = dict(original.channel_map or {})
+        if requested_mode == "per_speaker" and info.channels <= 1:
+            derived_map = {
+                **derived_map,
+                "mode": "mixed",
+                "requested_mode": "per_speaker",
+                "note": "single-channel file: per-speaker channels ignored, diarization used",
+            }
+            metrics["per_speaker_ignored"] = True
+
         # Per-channel extraction BEFORE any downmix (D-005).
         channel_count = min(info.channels, MAX_EXTRACTED_CHANNELS)
         if info.channels > 1:
@@ -71,7 +84,7 @@ class PreprocessStage:
                 for i in range(channel_count):
                     dst = ctx.local(f"channel_{i}.wav")
                     await asyncio.to_thread(ffmpeg.extract_channel, src, dst, i)
-                    stored = ctx.storage.put_file(
+                    stored = await ctx.put_file(
                         ctx.key(f"channel_{i}.wav"), dst, content_type="audio/wav"
                     )
                     ctx.session.add(
@@ -85,7 +98,7 @@ class PreprocessStage:
                             sample_rate=16000,
                             channels=1,
                             channel_index=i,
-                            channel_map=original.channel_map,
+                            channel_map=derived_map,
                             checksum_sha256=stored.sha256,
                         )
                     )
@@ -96,7 +109,7 @@ class PreprocessStage:
         mono = ctx.local("normalized.wav")
         with Timer() as t_norm:
             await asyncio.to_thread(ffmpeg.to_mono_16k, src, mono)
-        stored = ctx.storage.put_file(ctx.key("normalized.wav"), mono, content_type="audio/wav")
+        stored = await ctx.put_file(ctx.key("normalized.wav"), mono, content_type="audio/wav")
         ctx.session.add(
             Recording(
                 meeting_id=ctx.meeting.id,
@@ -107,7 +120,7 @@ class PreprocessStage:
                 duration_s=info.duration_s,
                 sample_rate=16000,
                 channels=1,
-                channel_map=original.channel_map,
+                channel_map=derived_map,
                 checksum_sha256=stored.sha256,
             )
         )
@@ -117,7 +130,7 @@ class PreprocessStage:
         with Timer() as t_peaks:
             peaks = await asyncio.to_thread(compute_peaks, mono)
         peaks_bytes = json.dumps(peaks, separators=(",", ":")).encode("utf-8")
-        stored = ctx.storage.put_bytes(
+        stored = await ctx.put_bytes(
             ctx.key("peaks.json"), peaks_bytes, content_type="application/json"
         )
         ctx.session.add(

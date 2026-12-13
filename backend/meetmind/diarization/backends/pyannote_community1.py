@@ -45,6 +45,13 @@ class PyannoteBackend:
         import torch
         from pyannote.audio import Pipeline
 
+        # A failed diarize() keeps its pipeline alive through the in-flight traceback while the
+        # stage's `finally` calls unload(), so that unload frees nothing; by now the exception has
+        # been released, so reclaim that memory before loading again.
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
         t0 = time.perf_counter()
         try:
             pipeline = Pipeline.from_pretrained(self.model_id, token=token)
@@ -92,9 +99,6 @@ class PyannoteBackend:
             raise RuntimeError("Backend not loaded")
         import torch
 
-        data, sr = sf.read(str(wav_path), dtype="float32", always_2d=True)
-        mono = data.mean(axis=1) if data.shape[1] > 1 else data[:, 0]
-        waveform = torch.from_numpy(np.ascontiguousarray(mono)).unsqueeze(0)
         kwargs: dict[str, Any] = {}
         if num_speakers:
             kwargs["num_speakers"] = num_speakers
@@ -106,45 +110,77 @@ class PyannoteBackend:
         if progress is not None:
             kwargs["hook"] = _ProgressHook(progress)
 
+        audio: dict[str, Any] | None = _load_audio(wav_path)
+        output: Any = None
         t0 = time.perf_counter()
-        with torch.inference_mode():
-            output = self._pipeline({"waveform": waveform, "sample_rate": sr}, **kwargs)
-        elapsed = time.perf_counter() - t0
+        try:
+            with torch.inference_mode():
+                output = self._pipeline(audio, **kwargs)
+            elapsed = time.perf_counter() - t0
+            audio = None  # the waveform is not needed past this point
+            return _to_result(output, elapsed=elapsed, device=self.device, model=self.model_id)
+        except BaseException:
+            # The exception's traceback keeps this frame alive while the stage's `finally` calls
+            # unload(); drop the large locals now so the waveform and output can be freed.
+            audio = output = None
+            raise
 
-        overlapping_ann = getattr(output, "speaker_diarization", output)
-        exclusive_ann = getattr(output, "exclusive_speaker_diarization", None)
-        overlapping = _annotation_to_segments(overlapping_ann)
-        exclusive = (
-            _annotation_to_segments(exclusive_ann)
-            if exclusive_ann is not None
-            else _make_exclusive(overlapping)
-        )
-        speakers = {s.speaker for s in overlapping}
-        return DiarResult(
-            exclusive=exclusive,
-            overlapping=overlapping,
-            num_speakers=len(speakers),
-            metrics={
-                "infer_s": round(elapsed, 2),
-                "device": self.device,
-                "model": self.model_id,
-                "exclusive_output": exclusive_ann is not None,
-            },
-        )
+
+def _load_audio(wav_path: Path) -> dict[str, Any]:
+    """Read a WAV file as pyannote's in-memory input: a (1, samples) float32 mono tensor."""
+    import torch
+
+    data, sr = sf.read(str(wav_path), dtype="float32", always_2d=True)
+    mono = data.mean(axis=1) if data.shape[1] > 1 else data[:, 0]
+    waveform = torch.from_numpy(np.ascontiguousarray(mono)).unsqueeze(0)
+    return {"waveform": waveform, "sample_rate": int(sr)}
+
+
+def _to_result(output: Any, *, elapsed: float, device: str, model: str) -> DiarResult:
+    overlapping_ann = getattr(output, "speaker_diarization", output)
+    exclusive_ann = getattr(output, "exclusive_speaker_diarization", None)
+    overlapping = _annotation_to_segments(overlapping_ann)
+    exclusive = (
+        _annotation_to_segments(exclusive_ann)
+        if exclusive_ann is not None
+        else _make_exclusive(overlapping)
+    )
+    speakers = {s.speaker for s in overlapping}
+    return DiarResult(
+        exclusive=exclusive,
+        overlapping=overlapping,
+        num_speakers=len(speakers),
+        metrics={
+            "infer_s": round(elapsed, 2),
+            "device": device,
+            "model": model,
+            "exclusive_output": exclusive_ann is not None,
+        },
+    )
 
 
 class _ProgressHook:
-    """Adapts pyannote's hook(step_name, artifact, file=..., total=..., completed=...) calls."""
+    """Adapts pyannote's hook(step_name, artifact, file=..., total=..., completed=...) calls.
 
-    STEPS = {
-        "segmentation": (0.05, 0.45),
-        "embeddings": (0.45, 0.9),
-        "speaker_counting": (0.9, 0.92),
+    Step order in pyannote.audio 4.2 `SpeakerDiarization.apply()`: segmentation,
+    speaker_counting, embeddings (one call per batch), discrete_diarization. The first update of
+    every step is always forwarded; later updates of the same step only when they add at least
+    `MIN_STEP` so the callback is not flooded. Progress never moves backwards.
+    """
+
+    STEPS: dict[str, tuple[float, float]] = {
+        "segmentation": (0.02, 0.45),
+        "speaker_counting": (0.45, 0.47),
+        "embeddings": (0.47, 0.92),
+        "discrete_diarization": (0.92, 0.98),
     }
+    DEFAULT_RANGE = (0.92, 0.98)
+    MIN_STEP = 0.02
 
     def __init__(self, progress: ProgressCallback) -> None:
         self._progress = progress
-        self._last = -1.0
+        self._last = 0.0
+        self._step: str | None = None
 
     def __call__(
         self,
@@ -154,12 +190,15 @@ class _ProgressHook:
         total: int | None = None,
         completed: int | None = None,
     ) -> None:
-        lo, hi = self.STEPS.get(step_name, (0.92, 0.98))
+        lo, hi = self.STEPS.get(step_name, self.DEFAULT_RANGE)
         frac = (completed / total) if total and completed is not None else 1.0
         pct = lo + (hi - lo) * max(0.0, min(1.0, frac))
-        if pct - self._last >= 0.02:
-            self._last = pct
-            self._progress(pct, f"Diarization: {step_name.replace('_', ' ')}")
+        new_step = step_name != self._step
+        self._step = step_name
+        if not new_step and pct - self._last < self.MIN_STEP:
+            return
+        self._last = max(self._last, pct)
+        self._progress(self._last, f"Diarization: {step_name.replace('_', ' ')}")
 
 
 def _annotation_to_segments(annotation: Any) -> list[DiarSegment]:
@@ -172,16 +211,28 @@ def _annotation_to_segments(annotation: Any) -> list[DiarSegment]:
 
 
 def _make_exclusive(overlapping: list[DiarSegment]) -> list[DiarSegment]:
-    """Fallback when the pipeline offers no exclusive track: resolve overlaps by splitting at the
-    midpoint of the overlapped region."""
+    """Fallback when the pipeline offers no exclusive track: give every instant to at most one
+    speaker. Two partially overlapping segments are split at the midpoint of the overlapped
+    region; a segment nested inside a longer one keeps the second half of its span and the
+    enclosing speaker resumes after it. The result is sorted, non-overlapping and made of fresh
+    objects; the input is never mutated."""
     result: list[DiarSegment] = []
-    for seg in sorted(overlapping, key=lambda s: s.start):
-        if result and seg.start < result[-1].end:
-            prev = result[-1]
-            mid = (seg.start + min(prev.end, seg.end)) / 2
-            prev.end = max(prev.start, mid)
-            seg = DiarSegment(max(mid, seg.start), seg.end, seg.speaker)
-            if seg.end <= seg.start:
-                continue
-        result.append(DiarSegment(seg.start, seg.end, seg.speaker))
+    for seg in sorted(overlapping, key=lambda s: (s.start, s.end)):
+        if seg.end <= seg.start:
+            continue
+        piece = DiarSegment(seg.start, seg.end, seg.speaker)
+        # Earlier pieces lying entirely after `piece` (tails of nested splits) cannot overlap it;
+        # set them aside and restore them once `piece` is placed.
+        after: list[DiarSegment] = []
+        while result and result[-1].start >= piece.end:
+            after.append(result.pop())
+        if result and result[-1].end > piece.start:
+            prev = result.pop()
+            mid = (max(prev.start, piece.start) + min(prev.end, piece.end)) / 2
+            result.append(DiarSegment(prev.start, mid, prev.speaker))
+            if prev.end > piece.end:  # nested: the enclosing speaker resumes after `piece`
+                after.append(DiarSegment(piece.end, prev.end, prev.speaker))
+            piece = DiarSegment(mid, piece.end, piece.speaker)
+        result.append(piece)
+        result.extend(reversed(after))
     return result

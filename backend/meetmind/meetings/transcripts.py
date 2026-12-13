@@ -5,14 +5,15 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import Integer, String, column, delete, insert, select, update, values
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 
 from meetmind.alignment.assign import Turn
 from meetmind.asr.segmenter import Segment
 from meetmind.asr.types import Word
 from meetmind.core.errors import NotFoundError
-from meetmind.core.ids import new_id
+from meetmind.core.ids import ID_LENGTH, new_id
 from meetmind.db.models import (
     Meeting,
     TranscriptKind,
@@ -105,49 +106,72 @@ async def resegment_version(
 ) -> None:
     """Replace a version's segments with speaker turns, keeping every word row (and its
     timestamps/text) intact. `turns[i].words` are the Word objects built from the version's words
-    in idx order; `word_idx[j]` is the DB idx of the j-th such word."""
+    in idx order; `word_idx[j]` is the DB idx of the j-th such word.
+
+    Everything runs as bulk statements with `synchronize_session=False`: the ORM "evaluate"
+    strategy would otherwise test every loaded TranscriptWord against each UPDATE's predicate
+    (O(turns x words)). Any TranscriptWord instances already in the session are therefore not
+    refreshed; callers treat them as read-only input, which the align stage does.
+    """
     index_of = {id(w): word_idx[j] for j, w in enumerate(_flatten_words(turns))}
-    offset = 1_000_000  # temporary idx space to avoid the (version_id, idx) unique constraint
-    new_ids: list[str] = []
+    # New segments are inserted in a temporary idx space so they never collide with the old
+    # ones under the (version_id, idx) unique constraint; the old rows are deleted and the new
+    # ones shifted down only once every word points at its new segment.
+    offset = 1_000_000
+    new_segments: list[TranscriptSegment] = []
+    spans: list[tuple[str, int, int]] = []  # (segment_id, first word idx, last word idx)
     for i, turn in enumerate(turns):
-        seg_id = new_id()
-        new_ids.append(seg_id)
-        session.add(
-            TranscriptSegment(
-                id=seg_id,
-                version_id=version.id,
-                idx=offset + i,
-                start_s=round(turn.start, 3),
-                end_s=round(turn.end, 3),
-                text=turn.text,
-                speaker_key=turn.speaker,
-                channel=turn.channel,
-                has_overlap=turn.has_overlap,
-                confidence=_mean_conf_words(turn.words),
-            )
+        seg = TranscriptSegment(
+            id=new_id(),
+            version_id=version.id,
+            idx=offset + i,
+            start_s=round(turn.start, 3),
+            end_s=round(turn.end, 3),
+            text=turn.text,
+            speaker_key=turn.speaker,
+            channel=turn.channel,
+            has_overlap=turn.has_overlap,
+            confidence=_mean_conf_words(turn.words),
         )
-    await session.flush()
-    for seg_id, turn in zip(new_ids, turns, strict=True):
+        session.add(seg)
+        new_segments.append(seg)
         idxs = [index_of[id(w)] for w in turn.words]
+        spans.append((seg.id, min(idxs), max(idxs)))
+    await session.flush()
+    if spans:
+        # One UPDATE ... FROM (VALUES ...) round trip for all turns. Values are rendered inline
+        # (ULIDs and ints) so a long meeting cannot exceed the driver's bind-parameter limit.
+        span_table = values(
+            column("segment_id", String(ID_LENGTH)),
+            column("lo_idx", Integer),
+            column("hi_idx", Integer),
+            name="spans",
+            literal_binds=True,
+        ).data(spans)
         await session.execute(
             update(TranscriptWord)
             .where(
                 TranscriptWord.version_id == version.id,
-                TranscriptWord.idx >= min(idxs),
-                TranscriptWord.idx <= max(idxs),
+                TranscriptWord.idx.between(span_table.c.lo_idx, span_table.c.hi_idx),
             )
-            .values(segment_id=seg_id)
+            .values(segment_id=span_table.c.segment_id)
+            .execution_options(synchronize_session=False)
         )
     await session.execute(
-        delete(TranscriptSegment).where(
-            TranscriptSegment.version_id == version.id, TranscriptSegment.idx < offset
-        )
+        delete(TranscriptSegment)
+        .where(TranscriptSegment.version_id == version.id, TranscriptSegment.idx < offset)
+        .execution_options(synchronize_session=False)
     )
     await session.execute(
         update(TranscriptSegment)
         .where(TranscriptSegment.version_id == version.id)
         .values(idx=TranscriptSegment.idx - offset)
+        .execution_options(synchronize_session=False)
     )
+    for i, seg in enumerate(new_segments):
+        # The bulk UPDATE bypassed the ORM, so mirror the final idx in memory without
+        # marking the instance dirty (and without an async-unsafe lazy reload on access).
+        set_committed_value(seg, "idx", i)
     await session.flush()
 
 

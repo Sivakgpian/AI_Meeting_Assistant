@@ -85,6 +85,21 @@ async def _latest_jobs(session: SessionDep, meeting_ids: list[str]) -> dict[str,
     return latest
 
 
+async def ensure_no_active_job(session: SessionDep, meeting_id: str, message: str) -> None:
+    """Refuse a mutation that would race the worker: a queued job may start any moment and a
+    running one rewrites transcript versions and speakers in place."""
+    active = await session.scalar(
+        select(Job.id)
+        .where(Job.meeting_id == meeting_id, Job.status.in_([JobStatus.queued, JobStatus.running]))
+        .limit(1)
+    )
+    if active:
+        raise ConflictError(message)
+
+
+PROCESSING_MESSAGE = "Processing is running for this meeting; wait for it to finish"
+
+
 async def meeting_out(session: SessionDep, meeting: Meeting) -> MeetingOut:
     return (await meetings_out(session, [meeting]))[0]
 
@@ -240,11 +255,9 @@ async def delete_meeting(
     meeting_id: str, session: SessionDep, user: CurrentUser, request: Request
 ) -> Message:
     meeting = await get_meeting_for_edit(session, user, meeting_id)
-    running = await session.scalar(
-        select(Job).where(Job.meeting_id == meeting.id, Job.status == JobStatus.running)
+    await ensure_no_active_job(
+        session, meeting.id, "Cancel the queued or running job before deleting this meeting"
     )
-    if running:
-        raise ConflictError("Cancel the running job before deleting this meeting")
     from meetmind.storage.factory import meeting_prefix
 
     deleted_objects = get_storage().delete_prefix(meeting_prefix(meeting.org_id, meeting.id))
@@ -405,6 +418,13 @@ async def get_transcript(
         row = resolved.by_key.get(seg.speaker_key or "")
         return row.id if row else None
 
+    def orphan_label(seg: TranscriptSegment) -> str | None:
+        # A version aligned under an earlier diarization run can carry cluster keys whose
+        # speaker rows were replaced since; expose the raw key so the UI is not left blank.
+        if seg.speaker_key and seg.speaker_key not in resolved.by_key:
+            return seg.speaker_key
+        return None
+
     if speaker:
         segments = [s for s in segments if resolved_id(s) == speaker]
     words_by_segment: dict[str, list[WordOut]] = {}
@@ -430,7 +450,11 @@ async def get_transcript(
         version=TranscriptVersionOut.model_validate(ver),
         segments=[
             SegmentOut.model_validate(seg).model_copy(
-                update={"words": words_by_segment.get(seg.id, []), "speaker_id": resolved_id(seg)}
+                update={
+                    "words": words_by_segment.get(seg.id, []),
+                    "speaker_id": resolved_id(seg),
+                    "speaker_label": orphan_label(seg),
+                }
             )
             for seg in segments
         ],
@@ -456,6 +480,7 @@ async def restore_version(
     meeting_id: str, version_id: str, session: SessionDep, user: CurrentUser, request: Request
 ) -> TranscriptVersionOut:
     meeting = await get_meeting_for_edit(session, user, meeting_id)
+    await ensure_no_active_job(session, meeting.id, PROCESSING_MESSAGE)
     ver = await transcripts.set_current(session, meeting, version_id)
     record_audit(
         session,
@@ -481,6 +506,7 @@ async def edit_segment(
 ) -> TranscriptOut:
     """Edit one segment's text as a new `user_edited` version; ASR output is never mutated."""
     meeting = await get_meeting_for_edit(session, user, meeting_id)
+    await ensure_no_active_job(session, meeting.id, PROCESSING_MESSAGE)
     new_version = await transcripts.apply_user_edit(
         session, meeting, segment_id, body.text, user.id
     )
@@ -509,13 +535,9 @@ async def reprocess(
     meeting = await get_meeting_for_edit(session, user, meeting_id)
     if body.from_stage not in STAGE_NAMES:
         raise ValidationError(f"Unknown stage; choose one of {', '.join(STAGE_NAMES)}")
-    active = await session.scalar(
-        select(Job).where(
-            Job.meeting_id == meeting.id, Job.status.in_([JobStatus.queued, JobStatus.running])
-        )
+    await ensure_no_active_job(
+        session, meeting.id, "A job is already queued or running for this meeting"
     )
-    if active:
-        raise ConflictError("A job is already queued or running for this meeting")
     job = await queue.enqueue(
         session,
         meeting=meeting,

@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, GitMerge, Pencil, Undo2, UserRound, X } from "lucide-react";
-import { speakerColor } from "@/lib/speakers";
+import { mergedSources, speakerColor } from "@/lib/speakers";
 import type { Speaker, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -29,6 +29,7 @@ export interface SpeakerActions {
 export function SpeakerChip({
   speaker,
   others,
+  allSpeakers,
   users,
   editable,
   actions,
@@ -37,7 +38,10 @@ export function SpeakerChip({
   onToggleFilter,
 }: {
   speaker: Speaker;
+  /** Visible (unmerged) speakers other than this one: merge targets. */
   others: Speaker[];
+  /** Every speaker row of the transcript, merged ones included: source of the "Undo merge" items. */
+  allSpeakers: Speaker[];
   users: User[];
   editable: boolean;
   actions: SpeakerActions;
@@ -53,6 +57,12 @@ export function SpeakerChip({
   const [intoId, setIntoId] = useState("");
   const [busy, setBusy] = useState(false);
 
+  // The name may change elsewhere (rename or assign from another chip), and a keyed row can be
+  // handed a different speaker; keep the rename draft in step so Rename never prefills a stale name.
+  useEffect(() => {
+    setName(speaker.display_name);
+  }, [speaker.id, speaker.display_name]);
+
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     try {
@@ -62,16 +72,21 @@ export function SpeakerChip({
     }
   };
 
+  const merged = mergedSources(allSpeakers, speaker.id);
+  // Inside the dropdown trigger a click opens the menu, so the filter toggle lives in the menu
+  // instead of on the chip; a plain (non-editable) chip keeps click-to-filter.
+  const toggleOnClick = editable ? undefined : onToggleFilter;
+
   const chip = (
     <span
       className={cn(
         "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 font-medium leading-6",
         size === "sm" ? "text-xs" : "text-sm",
         active ? "border-transparent text-white" : "border-border bg-bg-elevated text-fg",
-        onToggleFilter && "cursor-pointer hover:border-border-strong",
+        (editable || onToggleFilter) && "cursor-pointer hover:border-border-strong",
       )}
       style={active ? { background: speakerColor(speaker.color_index) } : undefined}
-      onClick={onToggleFilter}
+      onClick={toggleOnClick}
       title={speaker.user_name ? `${speaker.display_name} (${speaker.user_name})` : speaker.display_name}
     >
       {!active ? <SpeakerDot index={speaker.color_index} /> : null}
@@ -107,10 +122,15 @@ export function SpeakerChip({
           <DropdownLabel>{speaker.display_name}{speaker.user_name ? ` · ${speaker.user_name}` : ""}</DropdownLabel>
           {onToggleFilter ? <DropdownItem onSelect={onToggleFilter}>{active ? "Show everyone" : "Show only this speaker"}</DropdownItem> : null}
           <DropdownSeparator />
-          <DropdownItem onSelect={() => setRenaming(true)}><Pencil /> Rename</DropdownItem>
+          <DropdownItem onSelect={() => { setName(speaker.display_name); setRenaming(true); }}><Pencil /> Rename</DropdownItem>
           <DropdownItem onSelect={() => { setUserId(speaker.user_id ?? ""); setAssignOpen(true); }}><UserRound /> Assign to a person</DropdownItem>
           {others.length > 0 ? <DropdownItem onSelect={() => { setIntoId(others[0]?.id ?? ""); setMergeOpen(true); }}><GitMerge /> Merge into another speaker</DropdownItem> : null}
-          {speaker.merged_into_id ? <DropdownItem onSelect={() => void run(() => actions.unmerge(speaker.id))}><Undo2 /> Undo merge</DropdownItem> : null}
+          {merged.length > 0 ? <DropdownSeparator /> : null}
+          {merged.map((s) => (
+            <DropdownItem key={s.id} onSelect={() => void run(() => actions.unmerge(s.id))}>
+              <Undo2 /> <span className="truncate">Undo merge of {s.display_name}</span>
+            </DropdownItem>
+          ))}
         </DropdownContent>
       </Dropdown>
 

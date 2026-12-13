@@ -54,17 +54,22 @@ class AlignStage:
         current = await _current_version(ctx)
         if current is None:
             raise RuntimeError("No transcript version; run asr first")
+        # Plain column rows, not TranscriptWord instances: resegment_version bulk-UPDATEs these
+        # words, and ORM instances in the identity map would only cost memory and sync work.
         rows = (
-            (
-                await ctx.session.execute(
-                    select(TranscriptWord)
-                    .where(TranscriptWord.version_id == current.id)
-                    .order_by(TranscriptWord.idx)
+            await ctx.session.execute(
+                select(
+                    TranscriptWord.idx,
+                    TranscriptWord.text,
+                    TranscriptWord.start_s,
+                    TranscriptWord.end_s,
+                    TranscriptWord.confidence,
+                    TranscriptWord.channel,
                 )
+                .where(TranscriptWord.version_id == current.id)
+                .order_by(TranscriptWord.idx)
             )
-            .scalars()
-            .all()
-        )
+        ).all()
         words = [Word(r.text, r.start_s, r.end_s, r.confidence, r.channel) for r in rows]
         word_idx = [r.idx for r in rows]
         normalized = await ctx.recording(RecordingKind.normalized)
@@ -83,7 +88,7 @@ class AlignStage:
             diar_rec = await ctx.recording(RecordingKind.diarization)
             if diar_rec is None:
                 raise StageSkipped("no diarization output (diarization skipped or not configured)")
-            result = DiarResult.from_json(json.loads(ctx.storage.get_bytes(diar_rec.storage_key)))
+            result = DiarResult.from_json(json.loads(await ctx.get_bytes(diar_rec.storage_key)))
             await ctx.progress(0.2, "Assigning words to speakers")
             assigned = smooth_assignments(assign_speakers(words, result.exclusive, max_gap_s=2.0))
             mark_overlaps(assigned, result.overlapping)
@@ -91,6 +96,13 @@ class AlignStage:
 
         await ctx.progress(0.5, "Building speaker turns")
         turns = build_turns(assigned, gap_s=1.5, max_duration_s=45.0, max_words=90)
+        # Defence in depth: a user edit meanwhile makes a new version current; aligning the one
+        # we loaded would label a superseded transcript. The retry reuses earlier stages and
+        # aligns the new version.
+        if await _current_version_id(ctx) != current.id:
+            raise RuntimeError(
+                "Transcript changed during alignment; retry will realign the new version"
+            )
         await resegment_version(ctx.session, current, turns, word_idx)
 
         await ctx.progress(0.8, "Updating speakers")
@@ -116,6 +128,11 @@ class AlignStage:
                     color_index=n % COLOR_COUNT,
                 )
                 ctx.session.add(speaker)
+            elif speaker.source != SpeakerSource.manual and speaker.user_id is None:
+                # A re-run clusters afresh, so default names and colours follow the new order of
+                # appearance; only speakers the user renamed or assigned keep theirs.
+                speaker.display_name = labels.get(key) or _default_name(key, n)
+                speaker.color_index = n % COLOR_COUNT
             speaker.order_index = n
             speaker.talk_time_s = round(st["talk_time_s"], 2)
             speaker.word_count = int(st["word_count"])
@@ -149,6 +166,15 @@ def _default_name(key: str, order: int) -> str:
 async def _current_version(ctx: StageContext) -> TranscriptVersion | None:
     return await ctx.session.scalar(
         select(TranscriptVersion).where(
+            TranscriptVersion.meeting_id == ctx.meeting.id, TranscriptVersion.is_current.is_(True)
+        )
+    )
+
+
+async def _current_version_id(ctx: StageContext) -> str | None:
+    """Fresh read of the current version id (a separate statement sees concurrent commits)."""
+    return await ctx.session.scalar(
+        select(TranscriptVersion.id).where(
             TranscriptVersion.meeting_id == ctx.meeting.id, TranscriptVersion.is_current.is_(True)
         )
     )

@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 
 export function SpeakersPanel({
   speakers,
+  allSpeakers,
   users,
   editable,
   actions,
@@ -15,6 +16,7 @@ export function SpeakersPanel({
   className,
 }: {
   speakers: Speaker[]; // visible (unmerged) speakers
+  allSpeakers: Speaker[]; // every row, merged ones included, so a chip can offer "Undo merge"
   users: User[];
   editable: boolean;
   actions: SpeakerActions;
@@ -40,6 +42,7 @@ export function SpeakersPanel({
                   <SpeakerChip
                     speaker={s}
                     others={speakers.filter((o) => o.id !== s.id)}
+                    allSpeakers={allSpeakers}
                     users={users}
                     editable={editable}
                     actions={actions}

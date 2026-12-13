@@ -57,7 +57,7 @@ async def worker_loop(stop: asyncio.Event, *, once: bool = False) -> int:
             log.info("job.leased", job_id=job.id, meeting_id=job.meeting_id, attempt=job.attempt)
             hb = asyncio.create_task(_heartbeat_loop(job.id, worker_id, settings.job_heartbeat_s))
             try:
-                await run_job(session, job)
+                await run_job(session, job, worker_id)
             finally:
                 hb.cancel()
                 with contextlib.suppress(asyncio.CancelledError):

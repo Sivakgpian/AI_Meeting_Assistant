@@ -179,8 +179,10 @@ export const meetingKeys = {
   all: ["meetings"] as const,
   list: (filters: MeetingFilters) => ["meetings", "list", filters] as const,
   detail: (id: string) => ["meetings", id] as const,
+  transcripts: (id: string) => ["meetings", id, "transcript"] as const, // prefix: every cached version
   transcript: (id: string, version?: string | null) => ["meetings", id, "transcript", version ?? "current"] as const,
   versions: (id: string) => ["meetings", id, "versions"] as const,
+  speakers: (id: string) => ["meetings", id, "speakers"] as const,
   peaks: (id: string) => ["meetings", id, "peaks"] as const,
   audio: (id: string) => ["meetings", id, "audio"] as const,
   job: (id: string) => ["jobs", id] as const,
@@ -331,23 +333,34 @@ export function useRestoreVersion(id: string) {
 
 export function useSpeakers(meetingId: string, enabled = true) {
   return useQuery({
-    queryKey: ["meetings", meetingId, "speakers"],
+    queryKey: meetingKeys.speakers(meetingId),
     queryFn: () => http.get<Speaker[]>(`/meetings/${meetingId}/speakers`),
     enabled,
   });
 }
 
-function useSpeakerMutation<TVars>(meetingId: string, fn: (vars: TVars) => Promise<Speaker[]>) {
+/**
+ * Speaker edits return the full speaker list. Every cached transcript version gets that list
+ * patched in so the UI updates at once; the current version is then refetched in the background.
+ * With `refetchAllVersions`, every cached version is refetched (segment speaker ids may differ).
+ */
+function useSpeakerMutation<TVars>(
+  meetingId: string,
+  fn: (vars: TVars) => Promise<Speaker[]>,
+  { refetchAllVersions = false } = {},
+) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
     onSuccess: (speakers) => {
-      qc.setQueryData(["meetings", meetingId, "speakers"], speakers);
-      // Patch the cached transcript's speaker list without refetching words.
-      qc.setQueriesData<Transcript>({ queryKey: ["meetings", meetingId, "transcript"] }, (old) =>
+      qc.setQueryData(meetingKeys.speakers(meetingId), speakers);
+      // Patch the cached transcripts' speaker list without refetching words.
+      qc.setQueriesData<Transcript>({ queryKey: meetingKeys.transcripts(meetingId) }, (old) =>
         old ? { ...old, speakers } : old,
       );
-      qc.invalidateQueries({ queryKey: meetingKeys.transcript(meetingId, null) });
+      qc.invalidateQueries({
+        queryKey: refetchAllVersions ? meetingKeys.transcripts(meetingId) : meetingKeys.transcript(meetingId, null),
+      });
     },
   });
 }
@@ -367,8 +380,11 @@ export function useMergeSpeaker(meetingId: string) {
 }
 
 export function useUnmergeSpeaker(meetingId: string) {
-  return useSpeakerMutation(meetingId, (speakerId: string) =>
-    http.post<Speaker[]>(`/meetings/${meetingId}/speakers/${speakerId}/unmerge`),
+  // A viewed older version must refetch its segments so their speaker ids split apart again.
+  return useSpeakerMutation(
+    meetingId,
+    (speakerId: string) => http.post<Speaker[]>(`/meetings/${meetingId}/speakers/${speakerId}/unmerge`),
+    { refetchAllVersions: true },
   );
 }
 

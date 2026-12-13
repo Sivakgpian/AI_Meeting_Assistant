@@ -45,6 +45,7 @@ const SegmentRow = memo(function SegmentRow({
   speaker,
   showSpeaker,
   speakers,
+  allSpeakers,
   users,
   speakerActions,
 }: {
@@ -58,6 +59,7 @@ const SegmentRow = memo(function SegmentRow({
   speaker: Speaker | undefined;
   showSpeaker: boolean;
   speakers: Speaker[];
+  allSpeakers: Speaker[];
   users: User[];
   speakerActions: SpeakerActions;
 }) {
@@ -103,7 +105,7 @@ const SegmentRow = memo(function SegmentRow({
       <div className="min-w-0 self-start">
         {showSpeaker && speaker ? (
           <div className="mb-0.5">
-            <SpeakerChip speaker={speaker} others={speakers.filter((o) => o.id !== speaker.id)} users={users} editable={editable} actions={speakerActions} />
+            <SpeakerChip speaker={speaker} others={speakers.filter((o) => o.id !== speaker.id)} allSpeakers={allSpeakers} users={users} editable={editable} actions={speakerActions} />
           </div>
         ) : null}
         <div className="flex items-center gap-2">
@@ -178,6 +180,7 @@ export function TranscriptView({
   onEdit,
   resolveSpeaker,
   visibleSpeakers,
+  allSpeakers,
   users,
   speakerActions,
   filterSpeakerId,
@@ -189,6 +192,7 @@ export function TranscriptView({
   onEdit: (segmentId: string, text: string) => Promise<void>;
   resolveSpeaker: (id: string | null) => Speaker | undefined;
   visibleSpeakers: Speaker[];
+  allSpeakers: Speaker[];
   users: User[];
   speakerActions: SpeakerActions;
   filterSpeakerId: string | null;
@@ -205,6 +209,9 @@ export function TranscriptView({
   const setActive = usePlayer((s) => s.setActiveWordIdx);
 
   useEffect(() => {
+    // The flat arrays changed (filter toggled, other version): re-derive the active word in the new
+    // index space right away, otherwise the stale index highlights and scrolls to an unrelated word.
+    setActive(findActiveWord(flat.starts, flat.ends, usePlayer.getState().currentTime));
     const unsub = usePlayer.subscribe((state, prev) => {
       if (state.currentTime === prev.currentTime) return;
       setActive(findActiveWord(flat.starts, flat.ends, state.currentTime));
@@ -215,7 +222,9 @@ export function TranscriptView({
   let prevSpeakerId: string | null | undefined = undefined;
   return (
     <div className={cn("space-y-0.5", className)}>
-      {segments.length === 0 ? <p className="p-4 text-center text-sm text-fg-muted">No lines for this speaker.</p> : null}
+      {segments.length === 0 ? (
+        <p className="p-4 text-center text-sm text-fg-muted">{filterSpeakerId ? "No lines for this speaker." : "This transcript has no text."}</p>
+      ) : null}
       {segments.map((seg, i) => {
         const speaker = resolveSpeaker(seg.speaker_id);
         const showSpeaker = !!speaker && speaker.id !== prevSpeakerId;
@@ -233,6 +242,7 @@ export function TranscriptView({
             speaker={speaker}
             showSpeaker={showSpeaker}
             speakers={visibleSpeakers}
+            allSpeakers={allSpeakers}
             users={users}
             speakerActions={speakerActions}
           />

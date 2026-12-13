@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ArrowLeft, History, MoreHorizontal, Pencil, RefreshCw, Search, Trash2, ArrowDownToLine } from "lucide-react";
 import { ApiError } from "@/lib/api";
@@ -52,6 +52,9 @@ const VERSION_LABEL: Record<TranscriptVersion["kind"], string> = {
   user_edited: "Edited",
 };
 
+/** Job or meeting states after which there is nothing more to wait for. */
+const isTerminalSignal = (s: string | undefined) => s === "succeeded" || s === "ready" || s === "failed" || s === "cancelled";
+
 export function MeetingDetailPage() {
   const { meetingId = "" } = useParams();
   const [params, setParams] = useSearchParams();
@@ -101,18 +104,34 @@ export function MeetingDetailPage() {
     }
   }, [t, audio.data?.url, seek]);
 
-  // When processing finishes (seen via WebSocket or via polling), refresh everything.
-  const finishedSignal = live?.type === "status" && live.status !== "running" ? live.status : meeting.data?.status;
+  // When processing finishes (seen via WebSocket or via polling), refresh everything. Only a
+  // transition from an in-flight state to a terminal one counts: the initial load of a ready
+  // meeting is already fetching everything, and refetching there would cancel those requests.
+  // A status event left over from an earlier job (the store keeps the last event) must not mask
+  // the next job's transition, so it only counts when it belongs to the latest job.
+  const latestJobId = meeting.data?.latest_job?.id;
+  const liveIsCurrent = !!live && (!latestJobId || live.job_id === latestJobId);
+  const liveStatus = liveIsCurrent && live.type === "status" && live.status !== "running" ? live.status : undefined;
+  const finishedSignal = liveStatus ?? meeting.data?.status;
+  const prevSignal = useRef<{ meetingId: string; signal: string | undefined } | null>(null);
+  const { refetch: refetchMeeting } = meeting;
+  const { refetch: refetchJob } = job;
+  const { refetch: refetchTranscript } = transcript;
+  const { refetch: refetchVersions } = versions;
+  const { refetch: refetchPeaks } = peaks;
+  const { refetch: refetchAudio } = audio;
   useEffect(() => {
-    if (finishedSignal === "succeeded" || finishedSignal === "ready" || finishedSignal === "failed" || finishedSignal === "cancelled") {
-      void meeting.refetch();
-      void job.refetch();
-      void transcript.refetch();
-      void versions.refetch();
-      void peaks.refetch();
-      void audio.refetch();
-    }
-  }, [finishedSignal]); // refetch handles are stable per query
+    const prev = prevSignal.current?.meetingId === meetingId ? prevSignal.current.signal : undefined;
+    prevSignal.current = { meetingId, signal: finishedSignal };
+    if (prev === undefined || prev === finishedSignal) return;
+    if (isTerminalSignal(prev) || !isTerminalSignal(finishedSignal)) return;
+    void refetchMeeting();
+    if (latestJobId) void refetchJob();
+    void refetchTranscript();
+    void refetchVersions();
+    void refetchPeaks();
+    void refetchAudio();
+  }, [meetingId, finishedSignal, latestJobId, refetchMeeting, refetchJob, refetchTranscript, refetchVersions, refetchPeaks, refetchAudio]);
 
   const canEdit = useMemo(() => {
     if (!meeting.data) return false;
@@ -120,12 +139,19 @@ export function MeetingDetailPage() {
     return user.teams.some((tm) => tm.team_id === meeting.data!.team_id && tm.role === "team_admin");
   }, [meeting.data, user]);
 
-  const speakerIndex = useMemo(() => indexSpeakers(transcript.data?.speakers ?? []), [transcript.data?.speakers]);
+  const allSpeakers = transcript.data?.speakers;
+  const speakerIndex = useMemo(() => indexSpeakers(allSpeakers ?? []), [allSpeakers]);
+  const activeUsers = useMemo(() => (users.data ?? []).filter((u) => u.is_active), [users.data]);
+  // Depend on the stable mutateAsync handles, not the mutation result objects (which change on
+  // every state transition), so memo(SegmentRow) keeps its bail-out.
+  const { mutateAsync: updateSpeakerAsync } = updateSpeaker;
+  const { mutateAsync: mergeSpeakerAsync } = mergeSpeaker;
+  const { mutateAsync: unmergeSpeakerAsync } = unmergeSpeaker;
   const speakerActions = useMemo<SpeakerActions>(
     () => ({
       rename: async (speakerId, name) => {
         try {
-          await updateSpeaker.mutateAsync({ speakerId, display_name: name });
+          await updateSpeakerAsync({ speakerId, display_name: name });
         } catch (err) {
           toast("error", err instanceof ApiError ? err.message : "Could not rename speaker");
           throw err;
@@ -133,7 +159,7 @@ export function MeetingDetailPage() {
       },
       assign: async (speakerId, userId) => {
         try {
-          await updateSpeaker.mutateAsync(userId ? { speakerId, user_id: userId } : { speakerId, clear_user: true });
+          await updateSpeakerAsync(userId ? { speakerId, user_id: userId } : { speakerId, clear_user: true });
           toast("success", userId ? "Speaker assigned" : "Assignment cleared");
         } catch (err) {
           toast("error", err instanceof ApiError ? err.message : "Could not assign speaker");
@@ -142,7 +168,7 @@ export function MeetingDetailPage() {
       },
       merge: async (speakerId, intoId) => {
         try {
-          await mergeSpeaker.mutateAsync({ speakerId, intoId });
+          await mergeSpeakerAsync({ speakerId, intoId });
           setSpeakerFilter(null);
           toast("success", "Speakers merged");
         } catch (err) {
@@ -152,7 +178,7 @@ export function MeetingDetailPage() {
       },
       unmerge: async (speakerId) => {
         try {
-          await unmergeSpeaker.mutateAsync(speakerId);
+          await unmergeSpeakerAsync(speakerId);
           toast("success", "Merge undone");
         } catch (err) {
           toast("error", err instanceof ApiError ? err.message : "Could not undo merge");
@@ -160,7 +186,22 @@ export function MeetingDetailPage() {
         }
       },
     }),
-    [updateSpeaker, mergeSpeaker, unmergeSpeaker, toast],
+    [updateSpeakerAsync, mergeSpeakerAsync, unmergeSpeakerAsync, toast],
+  );
+
+  const { mutateAsync: editSegmentAsync } = editSegment;
+  const onEdit = useCallback(
+    async (segmentId: string, text: string) => {
+      try {
+        await editSegmentAsync({ segmentId, text });
+        setParams((p) => { p.delete("version"); return p; });
+        toast("success", "Saved as a new edited version");
+      } catch (err) {
+        toast("error", err instanceof ApiError ? err.message : "Could not save edit");
+        throw err;
+      }
+    },
+    [editSegmentAsync, setParams, toast],
   );
 
   if (meeting.isLoading) return <PageLoader />;
@@ -177,17 +218,6 @@ export function MeetingDetailPage() {
       : (job.data ?? m.latest_job);
   const liveForJob = isProcessing ? live : undefined;
   const wordCount = transcript.data?.version.stats.words as number | undefined;
-
-  const onEdit = async (segmentId: string, text: string) => {
-    try {
-      await editSegment.mutateAsync({ segmentId, text });
-      setParams((p) => { p.delete("version"); return p; });
-      toast("success", "Saved as a new edited version");
-    } catch (err) {
-      toast("error", err instanceof ApiError ? err.message : "Could not save edit");
-      throw err;
-    }
-  };
 
   const doReprocess = async (from: string) => {
     try {
@@ -340,7 +370,8 @@ export function MeetingDetailPage() {
             <SpeakersPanel
               className="mb-3"
               speakers={speakerIndex.visible}
-              users={(users.data ?? []).filter((u) => u.is_active)}
+              allSpeakers={transcript.data.speakers}
+              users={activeUsers}
               editable={canEdit}
               actions={speakerActions}
               filter={speakerFilter}
@@ -356,7 +387,8 @@ export function MeetingDetailPage() {
                 onEdit={onEdit}
                 resolveSpeaker={speakerIndex.resolve}
                 visibleSpeakers={speakerIndex.visible}
-                users={(users.data ?? []).filter((u) => u.is_active)}
+                allSpeakers={transcript.data.speakers}
+                users={activeUsers}
                 speakerActions={speakerActions}
                 filterSpeakerId={speakerFilter}
               />

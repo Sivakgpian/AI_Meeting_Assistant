@@ -3,10 +3,21 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from meetmind.api.schemas.common import ORMModel
 from meetmind.db.models import MeetingSource, Platform, Visibility
+
+
+def _clean_name(value: str) -> str:
+    """Strip a user-facing name and reject one that is blank after stripping.
+
+    `min_length=1` alone lets whitespace-only input through, which would be stored as "".
+    """
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError("must not be blank")
+    return cleaned
 
 
 class MeetingCreate(BaseModel):
@@ -17,6 +28,11 @@ class MeetingCreate(BaseModel):
     starts_at: datetime | None = None
     consent_notice: str | None = Field(default=None, max_length=2000)
 
+    @field_validator("title")
+    @classmethod
+    def _clean_title(cls, value: str) -> str:
+        return _clean_name(value)
+
 
 class MeetingUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=300)
@@ -24,6 +40,11 @@ class MeetingUpdate(BaseModel):
     visibility: Visibility | None = None
     platform: Platform | None = None
     starts_at: datetime | None = None
+
+    @field_validator("title")
+    @classmethod
+    def _clean_title(cls, value: str | None) -> str | None:
+        return None if value is None else _clean_name(value)
 
 
 class RecordingOut(ORMModel):
@@ -123,6 +144,9 @@ class SegmentOut(ORMModel):
     text: str
     speaker_key: str | None
     speaker_id: str | None = None  # resolved after merges
+    # Raw cluster label, set only when `speaker_key` has no `meeting_speakers` row any more
+    # (version aligned under an earlier diarization run) so the UI can still show something.
+    speaker_label: str | None = None
     channel: int | None
     has_overlap: bool
     confidence: float | None
@@ -150,6 +174,11 @@ class SpeakerUpdate(BaseModel):
     display_name: str | None = Field(default=None, min_length=1, max_length=200)
     user_id: str | None = None
     clear_user: bool = False
+
+    @field_validator("display_name")
+    @classmethod
+    def _clean_display_name(cls, value: str | None) -> str | None:
+        return None if value is None else _clean_name(value)
 
 
 class SpeakerMerge(BaseModel):

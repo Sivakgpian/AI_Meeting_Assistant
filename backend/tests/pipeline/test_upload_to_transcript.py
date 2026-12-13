@@ -67,7 +67,9 @@ async def test_upload_process_transcript_reprocess_edit_delete(client: httpx.Asy
     assert detail["status"] == "ready"
     assert 10 < detail["duration_s"] < 11
     kinds = {r["kind"] for r in detail["recordings"]}
-    assert kinds == {"original", "normalized", "peaks"}
+    # A diarization artifact is present too when HF_TOKEN is configured.
+    assert kinds >= {"original", "normalized", "peaks"}
+    assert kinds <= {"original", "normalized", "peaks", "diarization"}
     assert detail["current_version_id"]
 
     transcript = (await client.get(f"/api/v1/meetings/{meeting_id}/transcript")).json()

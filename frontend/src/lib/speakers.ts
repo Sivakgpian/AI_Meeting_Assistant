@@ -29,3 +29,8 @@ export function indexSpeakers(speakers: Speaker[]) {
   const visible = speakers.filter((s) => !s.merged_into_id).sort((a, b) => a.order_index - b.order_index);
   return { byId, resolve, visible };
 }
+
+/** Speakers merged directly into `targetId`, in first-appearance order (the server flattens chains). */
+export function mergedSources(speakers: Speaker[], targetId: string): Speaker[] {
+  return speakers.filter((s) => s.merged_into_id === targetId).sort((a, b) => a.order_index - b.order_index);
+}

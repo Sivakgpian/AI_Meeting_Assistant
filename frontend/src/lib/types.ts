@@ -211,6 +211,8 @@ export interface TranscriptSegment {
   text: string;
   speaker_key: string | null;
   speaker_id: string | null;
+  /** Raw cluster label, only set when the key has no speaker row (aligned under an older run). */
+  speaker_label?: string | null;
   channel: number | null;
   has_overlap: boolean;
   confidence: number | null;

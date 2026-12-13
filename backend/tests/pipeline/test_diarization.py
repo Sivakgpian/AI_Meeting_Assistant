@@ -1,47 +1,41 @@
-"""End-to-end diarization on a synthetic two-speaker recording built from LibriSpeech clips.
-Needs ffmpeg, the Parakeet model, pyannote weights, and a valid HF_TOKEN; skipped otherwise."""
+"""End-to-end diarization on a real four-speaker meeting excerpt (AMI ES2002a, 76.5-136.5 s,
+CC BY 4.0). Needs ffmpeg, the Parakeet model, pyannote weights, and a valid HF_TOKEN; skipped
+otherwise. On CPU the diarization of this 60 s clip takes a few minutes."""
 
 from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from typing import Any
 
 import httpx
-import numpy as np
 import pytest
-import soundfile as sf
 
 from meetmind.core.settings import get_settings
 
 pytestmark = [pytest.mark.integration, pytest.mark.models, pytest.mark.usefixtures("truncate_db")]
 
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "ami_es2002a_4spk_60s.flac"
 ADMIN = {
     "org_name": "FlowIQ",
     "email": "admin@example.com",
     "name": "Admin",
     "password": "AdminPassw0rd!",
 }
+# Clip-relative times (from the AMI reference): the marketing expert introduces himself at
+# 5.5-8.0 s; the project manager holds the floor from 16.1 s to 25.3 s. On this short clip
+# pyannote merges some of the four voices (2-3 clusters); these two are always kept apart
+# (the full 8-minute meeting yields all four, see docs/DEVELOPMENT_PLAN.md).
+T_MARKETING = 7.0
+T_MANAGER = 20.0
 
 
-def _two_speaker_fixture() -> Path:
-    """Speaker A (1.flac) then speaker B (3.flac) then A again (2.flac), 0.6 s gaps."""
-    target = FIXTURES / "two_speakers.wav"
-    if target.exists():
-        return target
-    parts = []
-    for name in ("librispeech_1.flac", "librispeech_3.flac", "librispeech_2.flac"):
-        data, sr = sf.read(FIXTURES / name, dtype="float32", always_2d=True)
-        mono = data.mean(axis=1)
-        if sr != 16000:
-            step = sr / 16000
-            mono = np.interp(np.arange(0, len(mono), step), np.arange(len(mono)), mono).astype(
-                np.float32
-            )
-        parts.append(mono)
-        parts.append(np.zeros(int(0.6 * 16000), dtype=np.float32))
-    sf.write(target, np.concatenate(parts), 16000, subtype="PCM_16")
-    return target
+def _segment_at(segments: list[dict[str, Any]], t: float) -> dict[str, Any]:
+    """The segment containing `t`, else the one whose midpoint is nearest."""
+    for seg in segments:
+        if seg["start_s"] <= t <= seg["end_s"]:
+            return seg
+    return min(segments, key=lambda s: abs((s["start_s"] + s["end_s"]) / 2 - t))
 
 
 async def _run_worker_once() -> None:
@@ -51,17 +45,16 @@ async def _run_worker_once() -> None:
 
 
 @pytest.mark.skipif(not get_settings().hf_token, reason="HF_TOKEN not configured")
-async def test_two_speakers_are_separated_and_manageable(client: httpx.AsyncClient) -> None:
-    fixture = _two_speaker_fixture()
+async def test_speakers_are_separated_and_manageable(client: httpx.AsyncClient) -> None:
     res = await client.post("/api/v1/auth/setup", json=ADMIN)
     assert res.status_code == 200, res.text
     client.headers["Authorization"] = f"Bearer {res.json()['access_token']}"
 
-    with fixture.open("rb") as fh:
+    with FIXTURE.open("rb") as fh:
         up = await client.post(
             "/api/v1/uploads",
-            files={"file": ("two_speakers.wav", fh, "audio/wav")},
-            data={"title": "Two speakers"},
+            files={"file": (FIXTURE.name, fh, "audio/flac")},
+            data={"title": "AMI kickoff excerpt"},
         )
     assert up.status_code == 201, up.text
     meeting_id = up.json()["meeting"]["id"]
@@ -72,21 +65,27 @@ async def test_two_speakers_are_separated_and_manageable(client: httpx.AsyncClie
     assert job["status"] == "succeeded", job
     stages = {s["stage"]: s for s in job["stages"]}
     assert set(stages) == {"preprocess", "vad", "asr", "diarize", "align", "index"}
-    assert all(s["status"] == "done" for s in stages.values())
-    assert stages["diarize"]["metrics"]["num_speakers"] >= 2
-    assert stages["align"]["metrics"]["unknown_words"] <= 2
+    assert all(s["status"] == "done" for s in stages.values()), stages
+    assert 2 <= stages["diarize"]["metrics"]["num_speakers"] <= 6
+    assert stages["align"]["metrics"]["unknown_words"] <= 5
 
     transcript = (await client.get(f"/api/v1/meetings/{meeting_id}/transcript")).json()
     speakers = transcript["speakers"]
     assert len(speakers) >= 2
     assert speakers[0]["display_name"] == "Speaker 1" and speakers[0]["order_index"] == 0
-    assert all(seg["speaker_id"] for seg in transcript["segments"])
-    # Turns follow the audio: first and last clips share a voice, the middle one differs.
-    first = transcript["segments"][0]["speaker_id"]
-    middle = next(s for s in transcript["segments"] if s["start_s"] > 11.0 and s["end_s"] < 17.5)
-    assert middle["speaker_id"] != first
+    segments = transcript["segments"]
+    assert segments and all(seg["speaker_id"] for seg in segments)
+    # Two different people: the marketing introduction and the manager's monologue.
+    marketing = _segment_at(segments, T_MARKETING)["speaker_id"]
+    manager = _segment_at(segments, T_MANAGER)["speaker_id"]
+    by_id = {s["id"]: s["display_name"] for s in speakers}
+    dump = [
+        f"[{s['start_s']:.1f}-{s['end_s']:.1f}] {by_id.get(s['speaker_id'])}: {s['text'][:50]}"
+        for s in segments
+    ]
+    assert marketing != manager, "\n".join(dump)
     # Words survived re-segmentation untouched.
-    words = [w for seg in transcript["segments"] for w in seg["words"]]
+    words = [w for seg in segments for w in seg["words"]]
     assert len(words) == transcript["version"]["stats"]["words"]
     assert [w["i"] for w in words] == list(range(len(words)))
 
@@ -116,7 +115,7 @@ async def test_two_speakers_are_separated_and_manageable(client: httpx.AsyncClie
     )
     assert merged.status_code == 200
     after = (await client.get(f"/api/v1/meetings/{meeting_id}/transcript")).json()
-    assert all(s["speaker_id"] == sid for s in after["segments"])
+    assert other not in {s["speaker_id"] for s in after["segments"]}
     alice = next(s for s in after["speakers"] if s["id"] == sid)
     assert alice["talk_time_s"] >= next(s for s in listed if s["id"] == sid)["talk_time_s"]
     cycle = await client.post(

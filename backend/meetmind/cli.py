@@ -77,6 +77,49 @@ def worker(once: bool = typer.Option(False, help="Process at most one job, then 
     typer.echo(f"Processed {processed} job(s)")
 
 
+@app.command()
+def reprocess(
+    meeting: str = typer.Argument(..., help="Meeting id, or a title to match (case-insensitive)"),
+    from_stage: str = typer.Option("preprocess", "--from", help="Stage to restart from"),
+) -> None:
+    """Queue a reprocessing job for a meeting (operator shortcut, no login needed)."""
+    from sqlalchemy import func, select
+
+    from meetmind.db.models import Job, JobKind, JobStatus, Meeting
+    from meetmind.db.session import dispose_engine, get_session_factory
+    from meetmind.jobs import queue
+    from meetmind.pipeline.stages import STAGE_NAMES
+
+    if from_stage not in STAGE_NAMES:
+        raise typer.BadParameter(f"choose one of {', '.join(STAGE_NAMES)}")
+
+    async def _run() -> None:
+        async with get_session_factory()() as session:
+            row = await session.get(Meeting, meeting) or await session.scalar(
+                select(Meeting).where(func.lower(Meeting.title) == meeting.lower())
+            )
+            if row is None:
+                raise typer.BadParameter(f"no meeting with id or title '{meeting}'")
+            active = await session.scalar(
+                select(Job).where(
+                    Job.meeting_id == row.id,
+                    Job.status.in_([JobStatus.queued, JobStatus.running]),
+                )
+            )
+            if active:
+                raise typer.BadParameter(f"job {active.id} is already {active.status}")
+            job = await queue.enqueue(
+                session, meeting=row, kind=JobKind.reprocess, start_stage=from_stage
+            )
+            await session.commit()
+            typer.echo(
+                f"Queued job {job.id} for meeting '{row.title}' ({row.id}) from {from_stage}"
+            )
+        await dispose_engine()
+
+    asyncio.run(_run())
+
+
 @app.command("system-info")
 def system_info() -> None:
     """Show GPU/driver/provider detection as the worker sees it."""

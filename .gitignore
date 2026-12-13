@@ -25,6 +25,10 @@ data/
 models/
 benchmarks/datasets/**/audio/
 benchmarks/reports/**/*.wav
+# Company recordings dropped into the samples folder stay local; only the AMI (CC BY 4.0) clips are tracked.
+benchmarks/datasets/samples/*
+!benchmarks/datasets/samples/ami_*
+!benchmarks/datasets/samples/ES2002a.Mix-Headset.wav
 *.log
 
 # OS / editors

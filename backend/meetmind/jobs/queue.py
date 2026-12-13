@@ -6,7 +6,7 @@ expires if the worker stops heartbeating; expired leases are reclaimed by the ne
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -82,6 +82,17 @@ async def heartbeat(session: AsyncSession, job_id: str, worker_id: str) -> bool:
         .values(lease_expires_at=utcnow() + timedelta(seconds=settings.job_lease_s))
     )
     return bool(getattr(res, "rowcount", 0))
+
+
+def owns_lease(job: Job, worker_id: str, *, now: datetime | None = None) -> bool:
+    """True while `worker_id` still holds an unexpired lease on `job` (as loaded from the DB).
+
+    A worker must check this before writing a terminal state: once the lease expired, another
+    worker may have reclaimed the job and its stage rows belong to that run.
+    """
+    if job.leased_by != worker_id or job.lease_expires_at is None:
+        return False
+    return job.lease_expires_at > (now if now is not None else utcnow())
 
 
 async def mark_succeeded(session: AsyncSession, job: Job) -> None:
