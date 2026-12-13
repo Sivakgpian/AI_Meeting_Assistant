@@ -69,14 +69,17 @@ Status: **Phase 0 (foundation) complete; Phase 1 (upload-to-transcript) in progr
    ```env
    MM_LLM_PROVIDER=openai_compat
    MM_LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
-   MM_LLM_MODEL=gemini-2.5-flash
+   MM_LLM_MODEL=gemini-3.8-flash
    MM_LLM_API_KEY=<key from https://aistudio.google.com/apikey>
    ```
 
-   The free tier is rate-limited (around 10 requests/minute, 250/day for `gemini-2.5-flash` at
-   the time of writing — check <https://ai.google.dev/gemini-api/docs/rate-limits> for current
-   numbers), fine for trying the feature on one meeting at a time but not for production volume.
-   Read Google's terms before sending real meeting content to a third-party API.
+   `gemini-3.8-flash` is the current free-of-charge flash model (check
+   <https://ai.google.dev/gemini-api/docs/pricing> for what is free today, model names and tiers
+   change); `gemini-3.5-flash-lite` is a lighter, faster, also-free alternative. The free tier is
+   rate-limited (check <https://ai.google.dev/gemini-api/docs/rate-limits> for current numbers),
+   fine for trying the feature on one meeting at a time but not for production volume. Google
+   states that free-tier content is used to improve their models, so do not point this at the
+   free tier for meetings with sensitive content; a paid key or a local model keep data private.
 
 ## Glossary and benchmarks
 
