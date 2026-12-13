@@ -22,6 +22,7 @@ from meetmind.db.models import (
     SpeakerProfile,
     SpeakerProfileStatus,
     SpeakerSampleSource,
+    TeamMembership,
     User,
 )
 from meetmind.speakers.consent import CONSENT_TEXT, CONSENT_VERSION
@@ -372,6 +373,14 @@ async def load_active_profiles(
         if vectors:
             out.append(ActiveProfile(profile, user, centroid(np.stack(vectors))))
     return out
+
+
+async def team_member_user_ids(session: AsyncSession, team_id: str) -> set[str]:
+    """Every user id currently a member of the team (for team-scoped voice matching)."""
+    rows = await session.scalars(
+        select(TeamMembership.user_id).where(TeamMembership.team_id == team_id)
+    )
+    return set(rows.all())
 
 
 async def profile_centroid(session: AsyncSession, profile_id: str) -> np.ndarray | None:

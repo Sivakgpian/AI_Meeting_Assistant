@@ -72,11 +72,17 @@ async def apply_identification(
     vectors: dict[str, np.ndarray],
     windows: dict[str, list[Window]],
     profiles: list[profile_svc.ActiveProfile],
+    team_member_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     """Store cluster centroids, match them to profiles and label `meeting_speakers`. Pure
-    database logic (no model): the stage computes `vectors` (L2-normalised, per cluster key)."""
+    database logic (no model): the stage computes `vectors` (L2-normalised, per cluster key).
+
+    `team_member_ids`, when given, scopes matching to two passes: the meeting's own team first,
+    then the rest of the organization for anyone still unidentified (see D-021)."""
     rows = await _store_centroids(session, meeting_id, windows, vectors)
-    matched = _match_and_label(settings, speakers, rows, vectors, profiles)
+    matched = _match_and_label(
+        settings, speakers, rows, vectors, profiles, team_member_ids=team_member_ids
+    )
     await session.flush()
     keys = [k for k in vectors]
     best: list[float | None] = []
@@ -94,6 +100,8 @@ async def apply_identification(
         "best_scores": dict(zip(keys, best, strict=False)),
         "threshold": settings.speaker_match_threshold,
         "margin": settings.speaker_match_margin,
+        "team_scoped": team_member_ids is not None,
+        "team_members": len(team_member_ids) if team_member_ids is not None else None,
     }
 
 
@@ -138,59 +146,91 @@ async def _store_centroids(
     return rows
 
 
+def _match_pass(
+    settings: Settings,
+    rows: dict[str, MeetingSpeakerEmbedding],
+    vectors: dict[str, np.ndarray],
+    remaining: list[MeetingSpeaker],
+    candidates: list[profile_svc.ActiveProfile],
+) -> list[tuple[MeetingSpeaker, profile_svc.ActiveProfile, float]]:
+    """One threshold + margin + Hungarian pass over `remaining` speakers against `candidates`."""
+    if not remaining or not candidates:
+        return []
+    sim = similarity_matrix(
+        np.stack([vectors[s.key] for s in remaining]),
+        np.stack([p.centroid for p in candidates]),
+    )
+    index = {p.profile.id: j for j, p in enumerate(candidates)}
+    forbidden = [
+        (i, index[pid])
+        for i, s in enumerate(remaining)
+        for pid in (rows[s.key].rejected_profile_ids or [])
+        if pid in index
+    ]
+    out = []
+    for m in match_clusters(
+        sim,
+        threshold=settings.speaker_match_threshold,
+        margin=settings.speaker_match_margin,
+        forbidden=forbidden,
+    ):
+        out.append((remaining[m.cluster], candidates[m.profile], m.confidence))
+    return out
+
+
 def _match_and_label(
     settings: Settings,
     speakers: list[MeetingSpeaker],
     rows: dict[str, MeetingSpeakerEmbedding],
     vectors: dict[str, np.ndarray],
     profiles: list[profile_svc.ActiveProfile],
+    *,
+    team_member_ids: set[str] | None = None,
 ) -> list[dict[str, Any]]:
+    """Label clusters with the profiles they match.
+
+    With `team_member_ids`, matching runs in two passes: first against profiles of people on the
+    meeting's own team (fewer confounders, so the margin rule rejects fewer true matches), then
+    against the rest of the organization for any speaker still unidentified (covers guests from
+    other teams). Without it, there is a single pass over every profile, as before."""
     # People a user already placed in this meeting are not proposed for another cluster.
     taken = {
         s.user_id
         for s in speakers
         if s.user_id and s.merged_into_id is None and not is_relabelable(s)
     }
-    candidates = [p for p in profiles if p.user.id not in taken]
-    eligible = [
+    remaining = [
         s for s in speakers if s.merged_into_id is None and s.key in rows and is_relabelable(s)
     ]
-    assignment: dict[str, tuple[profile_svc.ActiveProfile, float]] = {}
-    if eligible and candidates:
-        sim = similarity_matrix(
-            np.stack([vectors[s.key] for s in eligible]),
-            np.stack([p.centroid for p in candidates]),
-        )
-        index = {p.profile.id: j for j, p in enumerate(candidates)}
-        forbidden = [
-            (i, index[pid])
-            for i, s in enumerate(eligible)
-            for pid in (rows[s.key].rejected_profile_ids or [])
-            if pid in index
+    pools = (
+        [
+            [p for p in profiles if p.user.id in team_member_ids],
+            [p for p in profiles if p.user.id not in team_member_ids],
         ]
-        for m in match_clusters(
-            sim,
-            threshold=settings.speaker_match_threshold,
-            margin=settings.speaker_match_margin,
-            forbidden=forbidden,
-        ):
-            key = eligible[m.cluster].key
-            assignment[key] = (candidates[m.profile], m.confidence)
-            rows[key].match_profile_id = candidates[m.profile].profile.id
-            rows[key].match_score = round(m.score, 4)
+        if team_member_ids is not None
+        else [profiles]
+    )
     matched: list[dict[str, Any]] = []
-    for spk in eligible:
-        hit = assignment.get(spk.key)
-        if hit is not None:
-            active, confidence = hit
+    for pool in pools:
+        if not remaining:
+            break
+        candidates = [p for p in pool if p.user.id not in taken]
+        hits = _match_pass(settings, rows, vectors, remaining, candidates)
+        labeled_keys = {spk.key for spk, _, _ in hits}
+        for spk, active, confidence in hits:
+            rows[spk.key].match_profile_id = active.profile.id
+            rows[spk.key].match_score = round(confidence, 4)
             spk.user_id = active.user.id
             spk.display_name = active.user.name
             spk.source = SpeakerSource.voiceprint
             spk.confidence = round(confidence, 4)
+            taken.add(active.user.id)
             matched.append(
                 {"key": spk.key, "user_id": active.user.id, "score": round(confidence, 4)}
             )
-        elif spk.source == SpeakerSource.voiceprint:
+        remaining = [s for s in remaining if s.key not in labeled_keys]
+    for spk in remaining:
+        if spk.source == SpeakerSource.voiceprint:
             # An earlier voiceprint label no longer holds (profile deleted, threshold raised, or
             # rejected by a user): back to an anonymous cluster.
             spk.user_id = None
@@ -214,6 +254,7 @@ class IdentifySpeakersStage:
             "margin": s.speaker_match_margin,
             "max_segments": MAX_SEGMENTS,
             "min_segment_s": MIN_SEGMENT_S,
+            "scope_to_team": s.speaker_scope_to_team,
         }
 
     async def outputs_present(self, ctx: StageContext) -> bool:
@@ -242,6 +283,11 @@ class IdentifySpeakersStage:
         if not profiles:
             raise StageSkipped(
                 "no enrolled voice profiles with consent in this organization", profiles=0
+            )
+        team_member_ids: set[str] | None = None
+        if settings.speaker_scope_to_team and ctx.meeting.team_id:
+            team_member_ids = await profile_svc.team_member_user_ids(
+                ctx.session, ctx.meeting.team_id
             )
         speakers = list(
             (
@@ -306,6 +352,7 @@ class IdentifySpeakersStage:
             vectors=vectors,
             windows=windows,
             profiles=profiles,
+            team_member_ids=team_member_ids,
         )
         await ctx.progress(1.0, f"{metrics['matched']} of {len(vectors)} speakers identified")
         return {

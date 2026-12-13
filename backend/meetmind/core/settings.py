@@ -127,6 +127,11 @@ class Settings(BaseSettings):
     speaker_identification_enabled: bool = True
     speaker_match_threshold: float = 0.55
     speaker_match_margin: float = 0.10
+    # Match first against the meeting's own team (fewer people to confuse a voice with, so the
+    # margin rule rejects fewer true matches), then fall back to the rest of the organization for
+    # any speaker still unidentified (covers guests from other teams). No-op for a meeting with
+    # no team, or once an org is small enough that it makes no difference.
+    speaker_scope_to_team: bool = True
     speaker_profile_retention_days: int = 365
     speaker_learn_from_confirmations: bool = True
     # Never learn a voice far from the profile: above the highest different-speaker score of the
