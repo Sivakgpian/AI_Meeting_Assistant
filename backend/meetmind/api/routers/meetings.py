@@ -5,9 +5,10 @@ import json
 from datetime import datetime
 
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
+from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
 
 from meetmind.api.request_info import client_ip
 from meetmind.api.schemas.common import Message
@@ -51,6 +52,7 @@ from meetmind.meetings.access import (
     get_meeting_for_view,
     visible_meetings_query,
 )
+from meetmind.meetings.audio_links import sign_audio_link, verify_audio_link
 from meetmind.pipeline.stages import STAGE_NAMES
 from meetmind.storage import get_storage
 
@@ -276,11 +278,14 @@ async def audio_url(
     if recording is None:
         raise NotFoundError("Recording not available")
     settings = get_settings()
-    url = get_storage().presigned_get_url(
-        recording.storage_key,
-        expires_s=settings.s3_presign_ttl_s,
-        filename=recording.original_filename,
-    )
+    if settings.audio_delivery == "presigned":
+        url = get_storage().presigned_get_url(
+            recording.storage_key,
+            expires_s=settings.s3_presign_ttl_s,
+            filename=recording.original_filename,
+        )
+    else:
+        url, _ = sign_audio_link(meeting.id, recording.id, settings.s3_presign_ttl_s)
     record_audit(
         session,
         action="meeting.audio_accessed",
@@ -293,6 +298,49 @@ async def audio_url(
     )
     return AudioUrlOut(
         url=url, expires_in=settings.s3_presign_ttl_s, mime=recording.mime, kind=kind
+    )
+
+
+@router.get("/{meeting_id}/audio/stream", include_in_schema=False)
+async def audio_stream(
+    meeting_id: str, rec: str, exp: int, sig: str, session: SessionDep, request: Request
+) -> StreamingResponse:
+    """Range-capable audio streaming behind a signed link (see meetings/audio_links.py)."""
+    verify_audio_link(rec, exp, sig)
+    recording = await session.get(Recording, rec)
+    if recording is None or recording.meeting_id != meeting_id:
+        raise NotFoundError("Recording not found")
+    storage = get_storage()
+    size: int = recording.size_bytes or await run_in_threadpool(storage.size, recording.storage_key)
+    media_type = recording.mime or "application/octet-stream"
+    start, end = 0, size - 1
+    status = 200
+    range_header = request.headers.get("range")
+    if range_header and range_header.startswith("bytes="):
+        spec = range_header[6:].split(",")[0].strip()
+        first, _, last = spec.partition("-")
+        if first:
+            start = int(first)
+            end = int(last) if last else size - 1
+        elif last:  # suffix range: last N bytes
+            start = max(0, size - int(last))
+        if start >= size:
+            return StreamingResponse(
+                iter(()), status_code=416, headers={"Content-Range": f"bytes */{size}"}
+            )
+        end = min(end, size - 1)
+        status = 206
+    headers = {
+        "Accept-Ranges": "bytes",
+        "Content-Length": str(end - start + 1),
+        "Cache-Control": "private, max-age=600",
+        "Content-Disposition": f'inline; filename="{recording.original_filename or "audio"}"',
+    }
+    if status == 206:
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    body = storage.iter_range(recording.storage_key, start, end)
+    return StreamingResponse(
+        iterate_in_threadpool(body), status_code=status, media_type=media_type, headers=headers
     )
 
 

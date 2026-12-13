@@ -77,6 +77,19 @@ async def test_upload_process_transcript_reprocess_edit_delete(client: httpx.Asy
     assert peaks.status_code == 200 and peaks.json()["length"] > 100
     audio = await client.get(f"/api/v1/meetings/{meeting_id}/audio")
     assert audio.status_code == 200 and audio.json()["url"]
+    # Signed proxy link streams without a bearer token and honours Range requests.
+    stream_path = audio.json()["url"].removeprefix("/api/v1")
+    client.headers.pop("Authorization")
+    full = await client.get(f"/api/v1{stream_path}")
+    assert full.status_code == 200 and full.headers["accept-ranges"] == "bytes"
+    assert int(full.headers["content-length"]) == len(full.content) > 100_000
+    part = await client.get(f"/api/v1{stream_path}", headers={"Range": "bytes=100-199"})
+    assert part.status_code == 206 and len(part.content) == 100
+    assert part.headers["content-range"].startswith("bytes 100-199/")
+    assert part.content == full.content[100:200]
+    bad = await client.get(f"/api/v1{stream_path}".replace("sig=", "sig=0"))
+    assert bad.status_code == 401
+    client.headers["Authorization"] = f"Bearer {res.json()['access_token']}"
 
     # Reprocess from ASR only: preprocess and vad are reused, a second version becomes current.
     rep = await client.post(f"/api/v1/meetings/{meeting_id}/reprocess", json={"from_stage": "asr"})

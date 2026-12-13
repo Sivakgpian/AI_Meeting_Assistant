@@ -29,7 +29,11 @@ class S3Storage:
         public_endpoint_url: str | None = None,
     ) -> None:
         self.bucket = bucket
-        cfg = Config(s3={"addressing_style": "path"}, retries={"max_attempts": 5})
+        cfg = Config(
+            s3={"addressing_style": "path"},
+            signature_version="s3v4",
+            retries={"max_attempts": 5},
+        )
         self._client = boto3.client(
             "s3",
             endpoint_url=endpoint_url,
@@ -144,6 +148,17 @@ class S3Storage:
     def iter_bytes(self, key: str, chunk_size: int = 1 << 20) -> Iterator[bytes]:
         body = self._client.get_object(Bucket=self.bucket, Key=key)["Body"]
         yield from body.iter_chunks(chunk_size)
+
+    def iter_range(
+        self, key: str, start: int, end: int, chunk_size: int = 256 * 1024
+    ) -> Iterator[bytes]:
+        body = self._client.get_object(Bucket=self.bucket, Key=key, Range=f"bytes={start}-{end}")[
+            "Body"
+        ]
+        yield from body.iter_chunks(chunk_size)
+
+    def size(self, key: str) -> int:
+        return int(self._client.head_object(Bucket=self.bucket, Key=key)["ContentLength"])
 
     def exists(self, key: str) -> bool:
         try:

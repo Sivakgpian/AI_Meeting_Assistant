@@ -64,6 +64,22 @@ class LocalStorage:
         with self._path(key).open("rb") as fh:
             yield from iter(lambda: fh.read(chunk_size), b"")
 
+    def iter_range(
+        self, key: str, start: int, end: int, chunk_size: int = 256 * 1024
+    ) -> Iterator[bytes]:
+        remaining = end - start + 1
+        with self._path(key).open("rb") as fh:
+            fh.seek(start)
+            while remaining > 0:
+                chunk = fh.read(min(chunk_size, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+                yield chunk
+
+    def size(self, key: str) -> int:
+        return self._path(key).stat().st_size
+
     def exists(self, key: str) -> bool:
         return self._path(key).is_file()
 

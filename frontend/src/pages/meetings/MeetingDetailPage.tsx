@@ -89,16 +89,18 @@ export function MeetingDetailPage() {
     }
   }, [t, audio.data?.url, seek]);
 
-  // When processing finishes, refresh everything.
+  // When processing finishes (seen via WebSocket or via polling), refresh everything.
+  const finishedSignal = live?.type === "status" && live.status !== "running" ? live.status : meeting.data?.status;
   useEffect(() => {
-    if (live?.type === "status" && (live.status === "succeeded" || live.status === "failed" || live.status === "cancelled")) {
+    if (finishedSignal === "succeeded" || finishedSignal === "ready" || finishedSignal === "failed" || finishedSignal === "cancelled") {
       void meeting.refetch();
+      void job.refetch();
       void transcript.refetch();
       void versions.refetch();
       void peaks.refetch();
       void audio.refetch();
     }
-  }, [live?.type, live?.status]); // refetch handles are stable per query
+  }, [finishedSignal]); // refetch handles are stable per query
 
   const canEdit = useMemo(() => {
     if (!meeting.data) return false;
@@ -111,7 +113,14 @@ export function MeetingDetailPage() {
     return <EmptyState title="Meeting not found" description="It may have been deleted or you do not have access." action={<Button asChild variant="outline"><Link to="/meetings">All meetings</Link></Button>} />;
   }
   const m = meeting.data;
-  const currentJob = job.data ?? m.latest_job;
+  // Prefer the meeting's embedded job once it reports a terminal state: the separate job query
+  // stops polling when processing ends and may hold the last in-flight snapshot.
+  const terminal = (s?: string) => s === "succeeded" || s === "failed" || s === "cancelled";
+  const currentJob =
+    m.latest_job && terminal(m.latest_job.status) && (!job.data || job.data.id === m.latest_job.id)
+      ? m.latest_job
+      : (job.data ?? m.latest_job);
+  const liveForJob = isProcessing ? live : undefined;
   const wordCount = transcript.data?.version.stats.words as number | undefined;
 
   const onEdit = async (segmentId: string, text: string) => {
@@ -219,9 +228,9 @@ export function MeetingDetailPage() {
         </Card>
       ) : null}
 
-      {(isProcessing || (currentJob && currentJob.status !== "succeeded")) && currentJob ? (
+      {currentJob && (isProcessing || currentJob.status === "failed" || currentJob.status === "running" || currentJob.status === "queued") ? (
         <div className="mb-4 flex flex-col gap-2">
-          <StageTimeline job={currentJob} live={live} />
+          <StageTimeline job={currentJob} live={liveForJob} />
           {isProcessing && canEdit && currentJob.status === "running" ? (
             <div className="flex justify-end">
               <Button variant="ghost" size="sm" onClick={() => void cancel.mutateAsync(currentJob.id).then(() => toast("info", "Cancellation requested"))}>Cancel processing</Button>

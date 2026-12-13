@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     s3_secret_key: str = "meetmind-dev-secret"  # noqa: S105 (dev default, overridden in prod)
     s3_region: str = "us-east-1"
     s3_presign_ttl_s: int = 600
+    # proxy: stream audio through the API with signed, expiring links (single origin, default).
+    # presigned: hand the browser a presigned storage URL (needs a browser-reachable S3 host).
+    audio_delivery: Literal["proxy", "presigned"] = "proxy"
 
     # Uploads
     max_upload_bytes: int = 4 * 1024 * 1024 * 1024

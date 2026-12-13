@@ -259,7 +259,10 @@ export function useJob(id: string | null | undefined, live: boolean) {
     queryKey: meetingKeys.job(id ?? ""),
     queryFn: () => http.get<Job>(`/jobs/${id}`),
     enabled: !!id,
-    refetchInterval: live ? 3000 : false,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return live || status === "running" || status === "queued" ? 3000 : false;
+    },
   });
 }
 
