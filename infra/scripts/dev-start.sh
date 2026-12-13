@@ -12,12 +12,18 @@ docker compose --env-file .env -f infra/compose/docker-compose.yml -f infra/comp
 cd backend
 uv run meetmind migrate >/dev/null
 
+# setsid detaches the processes from this WSL session; without it they can die when the
+# `wsl -e bash` call returns, leaving uploads queued forever.
+VENV_BIN="$UV_PROJECT_ENVIRONMENT/bin"
 if ! pgrep -f "uvicorn meetmind.api.app" >/dev/null; then
-  nohup uv run uvicorn meetmind.api.app:app --host 0.0.0.0 --port 8000 > /tmp/meetmind/api.log 2>&1 &
+  setsid nohup "$VENV_BIN/uvicorn" meetmind.api.app:app --host 0.0.0.0 --port 8000 \
+    > /tmp/meetmind/api.log 2>&1 < /dev/null &
 fi
-if ! pgrep -f "meetmind worker" >/dev/null; then
-  nohup uv run meetmind worker > /tmp/meetmind/worker.log 2>&1 &
+if ! pgrep -f "bin/meetmind worker" >/dev/null; then
+  setsid nohup "$VENV_BIN/meetmind" worker > /tmp/meetmind/worker.log 2>&1 < /dev/null &
 fi
+sleep 3
+pgrep -f "bin/meetmind worker" >/dev/null && echo "Worker running" || echo "Worker did not start: see /tmp/meetmind/worker.log"
 
 for _ in $(seq 1 30); do curl -sf http://localhost:8000/api/v1/health >/dev/null && break; sleep 1; done
 curl -sf http://localhost:8000/api/v1/health >/dev/null && echo "API up on http://localhost:8000" || echo "API did not start: see /tmp/meetmind/api.log"
