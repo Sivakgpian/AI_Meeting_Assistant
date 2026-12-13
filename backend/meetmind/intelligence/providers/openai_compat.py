@@ -45,7 +45,8 @@ class OpenAICompatProvider:
             res.raise_for_status()
         except httpx.HTTPError as exc:
             return False, f"LLM server not reachable at {self._base_url} ({exc.__class__.__name__})"
-        ids = {m.get("id") for m in res.json().get("data", [])}
+        # Gemini lists ids as "models/<name>"; OpenAI, vLLM and Ollama list the bare name.
+        ids = {str(m.get("id", "")).rsplit("/", 1)[-1] for m in res.json().get("data", [])}
         if ids and self.model not in ids:
             return False, f"model '{self.model}' is not served (available: {len(ids)} models)"
         return True, f"openai-compatible {self.model} at {self._base_url}"
