@@ -1,0 +1,106 @@
+{
+  "uid": "meetmind-overview",
+  "title": "MeetMind overview",
+  "tags": ["meetmind"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "1m",
+  "time": { "from": "now-24h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Queue depth",
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "meetmind-prometheus" },
+      "targets": [{ "refId": "A", "expr": "meetmind_queue_depth" }],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 5 }, { "color": "red", "value": 20 }] }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Oldest queued job waiting",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "meetmind-prometheus" },
+      "targets": [{ "refId": "A", "expr": "meetmind_queue_oldest_wait_seconds" }],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 900 }, { "color": "red", "value": 3600 }] }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Stored audio",
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "meetmind-prometheus" },
+      "targets": [{ "refId": "A", "expr": "meetmind_audio_seconds" }],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Storage used",
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "meetmind-prometheus" },
+      "targets": [{ "refId": "A", "expr": "meetmind_storage_bytes" }],
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Jobs by status",
+      "gridPos": { "x": 0, "y": 5, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "meetmind-prometheus" },
+      "targets": [{ "refId": "A", "expr": "meetmind_jobs", "legendFormat": "{{status}}" }],
+      "fieldConfig": { "defaults": { "custom": { "lineWidth": 2, "fillOpacity": 0 } }, "overrides": [] }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Jobs finished per hour",
+      "gridPos": { "x": 12, "y": 5, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "meetmind-prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "increase(meetmind_jobs{status=\"succeeded\"}[1h])", "legendFormat": "succeeded" },
+        { "refId": "B", "expr": "increase(meetmind_jobs{status=\"failed\"}[1h])", "legendFormat": "failed" }
+      ],
+      "fieldConfig": { "defaults": { "custom": { "lineWidth": 2, "fillOpacity": 0 } }, "overrides": [] }
+    },
+    {
+      "id": 7,
+      "type": "bargauge",
+      "title": "Average seconds per stage (all time)",
+      "gridPos": { "x": 0, "y": 13, "w": 12, "h": 9 },
+      "datasource": { "type": "prometheus", "uid": "meetmind-prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "meetmind_stage_duration_seconds_sum / clamp_min(meetmind_stage_duration_seconds_count, 1)",
+          "legendFormat": "{{stage}}",
+          "instant": true
+        }
+      ],
+      "options": { "orientation": "horizontal", "displayMode": "basic" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "LLM tokens per hour",
+      "gridPos": { "x": 12, "y": 13, "w": 12, "h": 9 },
+      "datasource": { "type": "prometheus", "uid": "meetmind-prometheus" },
+      "targets": [{ "refId": "A", "expr": "increase(meetmind_llm_tokens[1h])", "legendFormat": "{{direction}}" }],
+      "fieldConfig": { "defaults": { "custom": { "lineWidth": 2, "fillOpacity": 0 } }, "overrides": [] }
+    }
+  ]
+}

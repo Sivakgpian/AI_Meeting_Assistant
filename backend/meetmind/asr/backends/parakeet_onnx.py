@@ -8,11 +8,26 @@ from typing import Any
 
 import numpy as np
 
-from meetmind.asr.types import ASRCapabilities, ASRChunkResult, AudioChunkData
+from meetmind.asr.types import ASRCapabilities, ASRChunkResult, AudioChunkData, Word
 from meetmind.asr.words import tokens_to_words
 from meetmind.core.logging import get_logger
 
 log = get_logger(__name__)
+
+# Silence added before and after every chunk. Measured in Phase 8 (docs/BENCHMARKS.md): without
+# it the TDT decoder returns an empty transcript for some chunks that start mid-phrase (AMI
+# ES2002a 265.6-276.9 s: "" unpadded, the full sentence with 0.5 s padding).
+CHUNK_PAD_S = 0.5
+
+
+def _unpad(words: list[Word], pad_s: float, duration_s: float) -> list[Word]:
+    """Shift word times back by the leading pad and clamp them to the real chunk."""
+    out = []
+    for w in words:
+        start = min(max(0.0, w.start - pad_s), duration_s)
+        end = min(max(start, w.end - pad_s), duration_s)
+        out.append(Word(w.text, round(start, 3), round(end, 3), w.confidence, w.channel))
+    return out
 
 
 class ParakeetOnnxBackend:
@@ -84,22 +99,28 @@ class ParakeetOnnxBackend:
         results: list[ASRChunkResult] = []
         for i in range(0, len(chunks), batch_size):
             batch = chunks[i : i + batch_size]
-            waveforms = [np.asarray(c.samples, dtype=np.float32) for c in batch]
+            sr = batch[0].sample_rate
+            pad = np.zeros(int(round(CHUNK_PAD_S * sr)), dtype=np.float32)
+            raw = [np.asarray(c.samples, dtype=np.float32) for c in batch]
+            durations = [len(w) / sr for w in raw]
+            waveforms = [np.concatenate([pad, w, pad]) for w in raw]
             t0 = time.perf_counter()
-            outputs = self._model.recognize(
-                waveforms, sample_rate=batch[0].sample_rate, batch_size=len(batch)
-            )
+            outputs = self._model.recognize(waveforms, sample_rate=sr, batch_size=len(batch))
             if hasattr(outputs, "tokens"):
                 outputs = [outputs]
             else:
                 outputs = list(outputs)  # list or generator of results
             elapsed = time.perf_counter() - t0
-            for out in outputs:
-                words = tokens_to_words(
-                    out.tokens,
-                    out.timestamps,
-                    getattr(out, "end_timestamps", None),
-                    getattr(out, "logprobs", None),
+            for out, duration in zip(outputs, durations, strict=True):
+                words = _unpad(
+                    tokens_to_words(
+                        out.tokens,
+                        out.timestamps,
+                        getattr(out, "end_timestamps", None),
+                        getattr(out, "logprobs", None),
+                    ),
+                    len(pad) / sr,
+                    duration,
                 )
                 results.append(
                     ASRChunkResult(

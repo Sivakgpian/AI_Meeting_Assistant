@@ -177,6 +177,8 @@ export interface MeetingFilters {
   status?: string;
   platform?: string;
   q?: string;
+  from?: string; // ISO instant, inclusive (Phase 4 archive date filter)
+  to?: string; // ISO instant, inclusive
 }
 
 export const meetingKeys = {

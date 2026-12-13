@@ -10,6 +10,7 @@ from meetmind.core.errors import ValidationError
 from meetmind.db.models import SpeakerSource, User
 from meetmind.meetings import speakers as svc
 from meetmind.meetings.access import get_meeting_for_edit, get_meeting_for_view
+from meetmind.speakers.feedback import apply_assignment_feedback
 
 router = APIRouter(prefix="/meetings/{meeting_id}/speakers", tags=["speakers"])
 
@@ -55,6 +56,7 @@ async def update_speaker(
 ) -> list[SpeakerOut]:
     meeting = await get_meeting_for_edit(session, user, meeting_id)
     speaker = await svc.get_speaker(session, meeting.id, speaker_id)
+    previous_user_id, previous_source = speaker.user_id, speaker.source  # Phase 6 feedback
     changes: dict[str, object] = {}
     if body.display_name is not None:
         speaker.display_name = body.display_name.strip()
@@ -63,15 +65,33 @@ async def update_speaker(
     if body.clear_user:
         speaker.user_id = None
         changes["user_id"] = None
+        if previous_source == SpeakerSource.voiceprint and body.display_name is None:
+            # A rejected voiceprint match: back to an anonymous cluster, not the wrong name.
+            speaker.display_name = f"Speaker {speaker.order_index + 1}"
+            speaker.source = SpeakerSource.diarization
+            speaker.confidence = None
     elif body.user_id:
         target = await session.get(User, body.user_id)
         if target is None or target.org_id != meeting.org_id:
             raise ValidationError("Unknown user")
         speaker.user_id = target.id
         speaker.source = SpeakerSource.manual
+        speaker.confidence = None
         if body.display_name is None:
             speaker.display_name = target.name
         changes["user_id"] = target.id
+    if speaker.user_id != previous_user_id:
+        changes.update(
+            await apply_assignment_feedback(
+                session,
+                meeting=meeting,
+                speaker=speaker,
+                previous_user_id=previous_user_id,
+                previous_source=previous_source,
+                actor_user_id=user.id,
+                ip=client_ip(request),
+            )
+        )
     record_audit(
         session,
         action="speaker.updated",

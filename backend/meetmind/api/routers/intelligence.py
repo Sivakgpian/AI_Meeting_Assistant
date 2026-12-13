@@ -148,6 +148,10 @@ async def update_action_item(
         item.status = body.status.value
     if body.text is not None:
         item.text = body.text
+        await session.flush()
+        from meetmind.search.documents import refresh_meeting_search  # Phase 4 search document
+
+        await refresh_meeting_search(session, meeting.id)
     if body.clear_owner:
         item.owner_user_id = None
     elif body.owner_user_id is not None:

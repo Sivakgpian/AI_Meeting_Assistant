@@ -1,4 +1,9 @@
-"""Final stage: mark the meeting ready. Full-text indexing arrives in Phase 4."""
+"""Final stage: refresh the meeting's search document and mark the meeting ready.
+
+Segment tsvectors are generated columns (migration 0005), so every transcript version is
+searchable as soon as it is written; this stage rebuilds the meeting-level notes text (title is
+part of the generated meeting tsvector) and records how much of the current version is indexed.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +13,7 @@ from sqlalchemy import func, select
 
 from meetmind.db.models import MeetingStatus, TranscriptSegment, TranscriptVersion
 from meetmind.pipeline.context import StageContext
+from meetmind.search.documents import refresh_meeting_search
 
 
 class IndexStage:
@@ -15,7 +21,7 @@ class IndexStage:
     weight = 0.1
 
     def config(self, ctx: StageContext) -> dict[str, Any]:
-        return {"version": 1}
+        return {"version": 2}
 
     async def outputs_present(self, ctx: StageContext) -> bool:
         return False  # always cheap; always run
@@ -37,8 +43,13 @@ class IndexStage:
                 )
                 or 0
             )
+        notes = await refresh_meeting_search(ctx.session, ctx.meeting.id)
         ctx.meeting.status = MeetingStatus.ready
         ctx.meeting.error = None
         await ctx.session.flush()
         await ctx.progress(1.0, "Meeting ready")
-        return {"segments": segments, "has_transcript": bool(current)}
+        return {
+            "segments": segments,
+            "has_transcript": bool(current),
+            "notes_indexed_chars": len(notes),
+        }

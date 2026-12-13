@@ -10,6 +10,18 @@ import typer
 app = typer.Typer(help="MeetMind operations CLI", no_args_is_help=True)
 
 
+def _register_subcommands() -> None:
+    """Command groups living in their own modules (imports inside them stay lazy)."""
+    from meetmind.bench.cli import app as bench_app
+    from meetmind.glossary.cli import app as glossary_app
+
+    app.add_typer(glossary_app, name="glossary")  # Phase 8 glossary
+    app.add_typer(bench_app, name="bench")  # Phase 8 benchmarks
+
+
+_register_subcommands()
+
+
 def _alembic_config():  # type: ignore[no-untyped-def]
     from alembic.config import Config
 
@@ -135,6 +147,34 @@ def api(host: str = "0.0.0.0", port: int = 8000, reload: bool = False) -> None: 
     import uvicorn
 
     uvicorn.run("meetmind.api.app:app", host=host, port=port, reload=reload)
+
+
+def _register_enterprise_cli() -> None:  # Phase 7: `meetmind retention|calendar ...`
+    from meetmind.cli_enterprise import calendar_app, retention_app
+
+    app.add_typer(retention_app, name="retention")
+    app.add_typer(calendar_app, name="calendar")
+
+
+_register_enterprise_cli()
+
+
+def _register_speakers_cli() -> None:  # Phase 6: `meetmind speakers calibrate|purge`
+    from meetmind.speakers.cli import app as speakers_app
+
+    app.add_typer(speakers_app, name="speakers")
+
+
+_register_speakers_cli()
+
+
+def _register_capture_cli() -> None:  # Phase 5: `meetmind capture status|sync`
+    from meetmind.capture.cli import app as capture_app
+
+    app.add_typer(capture_app, name="capture")
+
+
+_register_capture_cli()
 
 
 if __name__ == "__main__":

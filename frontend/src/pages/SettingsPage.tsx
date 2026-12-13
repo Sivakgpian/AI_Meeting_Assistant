@@ -4,6 +4,8 @@ import { useAuth } from "@/lib/auth";
 import { useChangePassword, useUpdateUser } from "@/lib/queries";
 import { useTheme } from "@/lib/theme";
 import { PageHeader } from "@/app/shell";
+import { VoiceProfileCard } from "@/components/settings/VoiceProfileCard";
+import { ApiKeysCard } from "@/components/enterprise/ApiKeysCard"; // Phase 7
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/input";
@@ -105,6 +107,10 @@ export function SettingsPage() {
             </form>
           </CardContent>
         </Card>
+
+        <VoiceProfileCard />
+
+        <ApiKeysCard />
       </div>
     </>
   );

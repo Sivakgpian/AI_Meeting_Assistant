@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from meetmind import __version__
 from meetmind.api import ws
+from meetmind.api.routers import api_keys as api_keys_router  # Phase 7
 from meetmind.api.routers import (
     audit,
     auth,
@@ -26,6 +27,15 @@ from meetmind.api.routers import (
     uploads,
     users,
 )
+from meetmind.api.routers import calendar as calendar_router  # Phase 7
+from meetmind.api.routers import capture as capture_router  # Phase 5
+from meetmind.api.routers import enterprise_admin as enterprise_admin_router  # Phase 7
+from meetmind.api.routers import exports as exports_router  # Phase 4
+from meetmind.api.routers import glossary as glossary_router  # Phase 8 glossary
+from meetmind.api.routers import oidc as oidc_router  # Phase 7
+from meetmind.api.routers import search as search_router  # Phase 4
+from meetmind.api.routers import shares as shares_router  # Phase 7
+from meetmind.api.routers import speaker_profiles as speaker_profiles_router  # Phase 6
 from meetmind.core.errors import MeetMindError
 from meetmind.core.logging import configure_logging, get_logger
 from meetmind.core.redis import close_redis
@@ -91,6 +101,20 @@ def create_app() -> FastAPI:
         ws.router,
     ):
         app.include_router(router, prefix=API_PREFIX)
+    app.include_router(search_router.router, prefix=API_PREFIX)  # Phase 4
+    app.include_router(exports_router.router, prefix=API_PREFIX)  # Phase 4
+    app.include_router(capture_router.router, prefix=API_PREFIX)  # Phase 5
+    app.include_router(glossary_router.router, prefix=API_PREFIX)  # Phase 8 glossary
+    app.include_router(speaker_profiles_router.router, prefix=API_PREFIX)  # Phase 6
+    for phase7 in (  # Phase 7: enterprise
+        api_keys_router.router,
+        shares_router.router,
+        enterprise_admin_router.router,
+        oidc_router.router,
+        calendar_router.router,
+    ):
+        app.include_router(phase7, prefix=API_PREFIX)
+    app.include_router(enterprise_admin_router.metrics_router)  # GET /metrics (Prometheus)
 
     _mount_frontend(app, settings.frontend_dist)
     return app

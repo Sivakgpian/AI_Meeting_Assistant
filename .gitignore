@@ -38,3 +38,6 @@ benchmarks/datasets/samples/*
 Thumbs.db
 .idea/
 .vscode/
+
+# Production SeaweedFS credentials generated from .env (infra/scripts/seaweedfs-config.sh)
+infra/compose/seaweedfs-s3.prod.json

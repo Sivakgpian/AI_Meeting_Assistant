@@ -1,0 +1,883 @@
+{
+  "dataset": {
+    "name": "ami-es2002a-60s",
+    "description": "AMI ES2002a Mix-Headset, 76.5-136.5 s (introductions of all 4 speakers)",
+    "audio": "backend/tests/fixtures/ami_es2002a_4spk_60s.flac",
+    "duration_s": 60.0,
+    "reference_words": 143,
+    "reference_speakers": 4
+  },
+  "config": {
+    "asr_backend": "parakeet_onnx",
+    "asr_model": "nemo-parakeet-tdt-0.6b-v3",
+    "quantization": "int8",
+    "max_chunk_s": 60,
+    "overlap_s": 5,
+    "batch_size": 4,
+    "vad": {
+      "threshold": 0.5,
+      "min_speech_s": 0.25,
+      "min_silence_s": 0.4,
+      "pad_s": 0.1
+    },
+    "diarization": true,
+    "diar_backend": "pyannote_community1",
+    "glossary_terms": [
+      "remote control",
+      "user interface",
+      "industrial designer",
+      "project manager",
+      "marketing",
+      "PowerPoint",
+      "whiteboard",
+      "prototype",
+      "functional design",
+      "conceptual design",
+      "detailed design",
+      "kick-off meeting"
+    ]
+  },
+  "hardware": {
+    "device": "cpu",
+    "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "python": "3.12.16",
+    "cpu_count": 8,
+    "cpu": "11th Gen Intel(R) Core(TM) i5-11320H @ 3.20GHz",
+    "ram_total_mb": 4918,
+    "packages": {
+      "onnx-asr": "0.13.0",
+      "onnxruntime": "1.32.0",
+      "torch": "2.15.0+cpu",
+      "pyannote.audio": "4.2.0",
+      "jiwer": "4.0.0",
+      "pyannote.metrics": "4.3.0"
+    },
+    "loadavg_1m_start": 2.31,
+    "loadavg_1m_end": 3.69
+  },
+  "started_at": "2026-12-13T10:52:53+00:00",
+  "stages": {
+    "preprocess": {
+      "seconds": 0.345,
+      "rtf": 0.0057,
+      "rss_after_mb": 133.9,
+      "peak_rss_mb": 133.2,
+      "duration_s": 60.0,
+      "source_sample_rate": 16000
+    },
+    "vad_load": {
+      "seconds": 0.448,
+      "rtf": 0.0075,
+      "rss_after_mb": 179.4,
+      "peak_rss_mb": 179.1
+    },
+    "vad": {
+      "seconds": 0.693,
+      "rtf": 0.0115,
+      "rss_after_mb": 180.8,
+      "peak_rss_mb": 184.0,
+      "regions": 13,
+      "speech_s": 48.58
+    },
+    "asr_load": {
+      "seconds": 17.125,
+      "rtf": 0.2854,
+      "rss_after_mb": 1468.7,
+      "peak_rss_mb": 1472.2,
+      "device": "cpu",
+      "device_reason": "nvidia-smi not available"
+    },
+    "asr": {
+      "seconds": 16.774,
+      "rtf": 0.2796,
+      "rss_after_mb": 1870.6,
+      "peak_rss_mb": 1870.0,
+      "chunks": 3,
+      "words": 120,
+      "segments": 14
+    },
+    "diarize_load": {
+      "seconds": 22.849,
+      "rtf": 0.3808,
+      "rss_after_mb": 1214.9,
+      "peak_rss_mb": 1870.0,
+      "device": "cpu",
+      "device_reason": "torch has no CUDA device (CPU build or driver too old)"
+    },
+    "diarize": {
+      "seconds": 169.119,
+      "rtf": 2.8186,
+      "rss_after_mb": 1242.1,
+      "peak_rss_mb": 2799.6,
+      "speakers": 2
+    },
+    "align": {
+      "seconds": 0.004,
+      "rtf": 0.0001,
+      "rss_after_mb": 1242.1,
+      "peak_rss_mb": 2799.6,
+      "turns": 7,
+      "overlap_words": 1,
+      "unknown_words": 0
+    },
+    "correct": {
+      "seconds": 0.009,
+      "rtf": 0.0001,
+      "rss_after_mb": 1242.5,
+      "peak_rss_mb": 2799.6,
+      "corrections": 0
+    }
+  },
+  "rtf_total_processing": 3.1157,
+  "rtf_total_with_loads": 3.7894,
+  "peak_rss_mb": 2799.6,
+  "scores": {
+    "asr": {
+      "wer": 0.1462,
+      "cer": 0.1266,
+      "substitutions": 5,
+      "deletions": 13,
+      "insertions": 1,
+      "hits": 112,
+      "ref_words": 130,
+      "hyp_words": 118
+    },
+    "timestamps": {
+      "matched_words": 112,
+      "within_100ms": 0.5982,
+      "within_250ms": 0.9107,
+      "median_start_error_ms": 83.0,
+      "mean_start_error_ms": 124.5,
+      "median_end_error_ms": 86.0
+    },
+    "terms_before_glossary": {
+      "accuracy": 1.0,
+      "occurrences": 5,
+      "recognised": 5,
+      "false_insertions": 0,
+      "per_term": {
+        "remote control": {
+          "reference": 2,
+          "recognised": 2,
+          "inserted": 0
+        },
+        "user interface": {
+          "reference": 1,
+          "recognised": 1,
+          "inserted": 0
+        },
+        "industrial designer": {
+          "reference": 1,
+          "recognised": 1,
+          "inserted": 0
+        },
+        "marketing": {
+          "reference": 1,
+          "recognised": 1,
+          "inserted": 0
+        }
+      }
+    },
+    "asr_after_glossary": {
+      "wer": 0.1462,
+      "cer": 0.1266,
+      "substitutions": 5,
+      "deletions": 13,
+      "insertions": 1,
+      "hits": 112,
+      "ref_words": 130,
+      "hyp_words": 118
+    },
+    "terms_after_glossary": {
+      "accuracy": 1.0,
+      "occurrences": 5,
+      "recognised": 5,
+      "false_insertions": 0,
+      "per_term": {
+        "remote control": {
+          "reference": 2,
+          "recognised": 2,
+          "inserted": 0
+        },
+        "user interface": {
+          "reference": 1,
+          "recognised": 1,
+          "inserted": 0
+        },
+        "industrial designer": {
+          "reference": 1,
+          "recognised": 1,
+          "inserted": 0
+        },
+        "marketing": {
+          "reference": 1,
+          "recognised": 1,
+          "inserted": 0
+        }
+      }
+    },
+    "glossary_corrections": [],
+    "diarization": {
+      "der": 0.166,
+      "false_alarm": 0.0033,
+      "missed_detection": 0.0094,
+      "confusion": 0.1533,
+      "scored_speech_s": 48.01,
+      "jer": 0.6963,
+      "collar_s": 0.25,
+      "skip_overlap": false,
+      "reference_speakers": 4,
+      "hypothesis_speakers": 2
+    }
+  },
+  "hypothesis": {
+    "text": "Introduce yourself again. Hi, I'm David, and I'm supposed to be an industrial designer. Okay. And I'm Andrew, and I'm uh our marketing expert. I'm Greg and I'm user interface. Great. Okay. So we're designing a new remote control and um Oh, I have to record who's here actually. So that's David, Andrew, and Craig, isn't it? And you arrived on time. Yes, it's a design and your remote control. As you can see, it's supposed to be original, trendy, and user friendly. So that's kind of our our brief, as it were. And so there are three different stages to the design. I'm not really sure what you guys have already received in your emails. What did you get?",
+    "words": [
+      [
+        "Introduce",
+        0.0,
+        0.3
+      ],
+      [
+        "yourself",
+        0.3,
+        0.62
+      ],
+      [
+        "again.",
+        0.62,
+        0.86
+      ],
+      [
+        "Hi,",
+        1.1,
+        1.34
+      ],
+      [
+        "I'm",
+        1.34,
+        1.58
+      ],
+      [
+        "David,",
+        1.58,
+        2.14
+      ],
+      [
+        "and",
+        2.14,
+        2.3
+      ],
+      [
+        "I'm",
+        2.3,
+        2.62
+      ],
+      [
+        "supposed",
+        2.62,
+        2.94
+      ],
+      [
+        "to",
+        2.94,
+        3.02
+      ],
+      [
+        "be",
+        3.02,
+        3.18
+      ],
+      [
+        "an",
+        3.18,
+        3.34
+      ],
+      [
+        "industrial",
+        3.34,
+        3.74
+      ],
+      [
+        "designer.",
+        3.74,
+        4.46
+      ],
+      [
+        "Okay.",
+        4.46,
+        4.86
+      ],
+      [
+        "And",
+        5.42,
+        5.58
+      ],
+      [
+        "I'm",
+        5.66,
+        5.9
+      ],
+      [
+        "Andrew,",
+        5.98,
+        6.46
+      ],
+      [
+        "and",
+        6.46,
+        6.62
+      ],
+      [
+        "I'm",
+        6.62,
+        6.94
+      ],
+      [
+        "uh",
+        6.94,
+        7.18
+      ],
+      [
+        "our",
+        7.18,
+        7.42
+      ],
+      [
+        "marketing",
+        7.42,
+        8.38
+      ],
+      [
+        "expert.",
+        9.42,
+        9.98
+      ],
+      [
+        "I'm",
+        10.46,
+        10.7
+      ],
+      [
+        "Greg",
+        10.7,
+        10.94
+      ],
+      [
+        "and",
+        11.1,
+        11.18
+      ],
+      [
+        "I'm",
+        11.18,
+        11.34
+      ],
+      [
+        "user",
+        11.42,
+        11.66
+      ],
+      [
+        "interface.",
+        11.82,
+        12.38
+      ],
+      [
+        "Great.",
+        12.78,
+        13.58
+      ],
+      [
+        "Okay.",
+        13.58,
+        14.54
+      ],
+      [
+        "So",
+        16.06,
+        16.3
+      ],
+      [
+        "we're",
+        16.3,
+        16.54
+      ],
+      [
+        "designing",
+        16.54,
+        16.86
+      ],
+      [
+        "a",
+        16.86,
+        17.02
+      ],
+      [
+        "new",
+        17.02,
+        17.18
+      ],
+      [
+        "remote",
+        17.34,
+        17.74
+      ],
+      [
+        "control",
+        17.74,
+        18.06
+      ],
+      [
+        "and",
+        18.46,
+        18.54
+      ],
+      [
+        "um",
+        18.86,
+        19.18
+      ],
+      [
+        "Oh,",
+        19.58,
+        19.98
+      ],
+      [
+        "I",
+        19.98,
+        20.22
+      ],
+      [
+        "have",
+        20.22,
+        20.38
+      ],
+      [
+        "to",
+        20.38,
+        20.54
+      ],
+      [
+        "record",
+        20.54,
+        20.86
+      ],
+      [
+        "who's",
+        20.86,
+        21.18
+      ],
+      [
+        "here",
+        21.18,
+        21.34
+      ],
+      [
+        "actually.",
+        21.42,
+        22.06
+      ],
+      [
+        "So",
+        22.06,
+        22.3
+      ],
+      [
+        "that's",
+        22.38,
+        22.94
+      ],
+      [
+        "David,",
+        23.42,
+        23.98
+      ],
+      [
+        "Andrew,",
+        23.98,
+        24.38
+      ],
+      [
+        "and",
+        24.38,
+        24.46
+      ],
+      [
+        "Craig,",
+        24.46,
+        24.94
+      ],
+      [
+        "isn't",
+        24.94,
+        25.18
+      ],
+      [
+        "it?",
+        25.18,
+        25.42
+      ],
+      [
+        "And",
+        28.066,
+        28.366
+      ],
+      [
+        "you",
+        28.366,
+        28.526
+      ],
+      [
+        "arrived",
+        28.766,
+        29.246
+      ],
+      [
+        "on",
+        29.246,
+        29.566
+      ],
+      [
+        "time.",
+        29.566,
+        30.078
+      ],
+      [
+        "Yes,",
+        32.894,
+        33.214
+      ],
+      [
+        "it's",
+        33.374,
+        33.614
+      ],
+      [
+        "a",
+        33.774,
+        33.854
+      ],
+      [
+        "design",
+        34.014,
+        34.334
+      ],
+      [
+        "and",
+        34.414,
+        34.574
+      ],
+      [
+        "your",
+        34.574,
+        34.734
+      ],
+      [
+        "remote",
+        34.734,
+        34.974
+      ],
+      [
+        "control.",
+        35.134,
+        35.774
+      ],
+      [
+        "As",
+        36.174,
+        36.414
+      ],
+      [
+        "you",
+        36.414,
+        36.574
+      ],
+      [
+        "can",
+        36.574,
+        36.654
+      ],
+      [
+        "see,",
+        36.654,
+        36.894
+      ],
+      [
+        "it's",
+        36.894,
+        37.054
+      ],
+      [
+        "supposed",
+        37.054,
+        37.294
+      ],
+      [
+        "to",
+        37.294,
+        37.374
+      ],
+      [
+        "be",
+        37.374,
+        37.534
+      ],
+      [
+        "original,",
+        37.534,
+        37.854
+      ],
+      [
+        "trendy,",
+        37.934,
+        38.494
+      ],
+      [
+        "and",
+        38.494,
+        38.574
+      ],
+      [
+        "user",
+        38.574,
+        38.894
+      ],
+      [
+        "friendly.",
+        38.974,
+        39.854
+      ],
+      [
+        "So",
+        41.454,
+        41.774
+      ],
+      [
+        "that's",
+        41.774,
+        42.174
+      ],
+      [
+        "kind",
+        42.174,
+        42.334
+      ],
+      [
+        "of",
+        42.334,
+        42.494
+      ],
+      [
+        "our",
+        42.494,
+        42.814
+      ],
+      [
+        "our",
+        42.814,
+        43.054
+      ],
+      [
+        "brief,",
+        43.054,
+        44.014
+      ],
+      [
+        "as",
+        44.014,
+        44.174
+      ],
+      [
+        "it",
+        44.254,
+        44.494
+      ],
+      [
+        "were.",
+        44.494,
+        45.294
+      ],
+      [
+        "And",
+        46.414,
+        46.734
+      ],
+      [
+        "so",
+        46.734,
+        46.974
+      ],
+      [
+        "there",
+        46.974,
+        47.134
+      ],
+      [
+        "are",
+        47.134,
+        47.214
+      ],
+      [
+        "three",
+        47.374,
+        47.614
+      ],
+      [
+        "different",
+        47.614,
+        47.934
+      ],
+      [
+        "stages",
+        47.934,
+        48.414
+      ],
+      [
+        "to",
+        48.414,
+        48.574
+      ],
+      [
+        "the",
+        48.574,
+        48.734
+      ],
+      [
+        "design.",
+        48.734,
+        49.454
+      ],
+      [
+        "I'm",
+        49.694,
+        49.934
+      ],
+      [
+        "not",
+        49.934,
+        50.094
+      ],
+      [
+        "really",
+        50.094,
+        50.174
+      ],
+      [
+        "sure",
+        50.334,
+        50.574
+      ],
+      [
+        "what",
+        50.574,
+        50.814
+      ],
+      [
+        "you",
+        50.974,
+        51.134
+      ],
+      [
+        "guys",
+        51.134,
+        51.374
+      ],
+      [
+        "have",
+        51.374,
+        51.534
+      ],
+      [
+        "already",
+        51.534,
+        51.854
+      ],
+      [
+        "received",
+        51.854,
+        52.654
+      ],
+      [
+        "in",
+        53.774,
+        54.094
+      ],
+      [
+        "your",
+        54.094,
+        54.254
+      ],
+      [
+        "emails.",
+        54.254,
+        54.894
+      ],
+      [
+        "What",
+        54.894,
+        55.054
+      ],
+      [
+        "did",
+        55.054,
+        55.294
+      ],
+      [
+        "you",
+        55.294,
+        55.454
+      ],
+      [
+        "get?",
+        55.454,
+        55.694
+      ]
+    ],
+    "turns": [
+      {
+        "speaker": "SPEAKER_00",
+        "start": 0.0,
+        "end": 4.86,
+        "text": "Introduce yourself again. Hi, I'm David, and I'm supposed to be an industrial designer. Okay."
+      },
+      {
+        "speaker": "SPEAKER_01",
+        "start": 5.42,
+        "end": 12.38,
+        "text": "And I'm Andrew, and I'm uh our marketing expert. I'm Greg and I'm user interface."
+      },
+      {
+        "speaker": "SPEAKER_00",
+        "start": 12.78,
+        "end": 14.54,
+        "text": "Great. Okay."
+      },
+      {
+        "speaker": "SPEAKER_00",
+        "start": 16.06,
+        "end": 25.42,
+        "text": "So we're designing a new remote control and um Oh, I have to record who's here actually. So that's David, Andrew, and Craig, isn't it?"
+      },
+      {
+        "speaker": "SPEAKER_00",
+        "start": 28.07,
+        "end": 30.08,
+        "text": "And you arrived on time."
+      },
+      {
+        "speaker": "SPEAKER_00",
+        "start": 32.89,
+        "end": 39.85,
+        "text": "Yes, it's a design and your remote control. As you can see, it's supposed to be original, trendy, and user friendly."
+      },
+      {
+        "speaker": "SPEAKER_00",
+        "start": 41.45,
+        "end": 55.69,
+        "text": "So that's kind of our our brief, as it were. And so there are three different stages to the design. I'm not really sure what you guys have already received in your emails. What did you get?"
+      }
+    ]
+  },
+  "rescored_at": "2026-12-13T11:12:38+00:00"
+}

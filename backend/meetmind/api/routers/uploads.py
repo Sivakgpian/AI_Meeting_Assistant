@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from datetime import datetime
 from pathlib import PurePosixPath
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
 
@@ -80,12 +80,18 @@ async def upload_recording(
     platform: Annotated[Platform, Form()] = Platform.upload,
     starts_at: Annotated[datetime | None, Form()] = None,
     per_speaker_channels: Annotated[bool, Form()] = False,
+    # Phase 5 browser recorder: source "browser" plus the consent text the recorder confirmed.
+    source: Annotated[Literal["upload", "browser"], Form()] = "upload",
+    consent_notice: Annotated[str | None, Form(max_length=2000)] = None,
 ) -> UploadResult:
     settings = get_settings()
     filename = PurePosixPath(file.filename or "recording").name
     suffix = PurePosixPath(filename).suffix.lower()
     if suffix not in ALLOWED_SUFFIXES:
         raise ValidationError(f"Unsupported file type '{suffix or 'none'}'")
+    consent_notice = consent_notice.strip() if consent_notice else None
+    if source == "browser" and not consent_notice:
+        raise ValidationError("Browser recordings must include the recording consent notice")
     if team_id:
         team = await session.get(Team, team_id)
         if team is None or team.org_id != user.org_id:
@@ -103,9 +109,10 @@ async def upload_recording(
         title=(title or PurePosixPath(filename).stem)[:300],
         starts_at=starts_at or utcnow(),
         platform=platform,
-        source=MeetingSource.upload,
+        source=MeetingSource(source),
         visibility=visibility,
         status=MeetingStatus.uploaded,
+        consent_notice=consent_notice,
     )
     session.add(meeting)
     await session.flush()
@@ -136,7 +143,12 @@ async def upload_recording(
         target_type="meeting",
         target_id=meeting.id,
         ip=client_ip(request),
-        meta={"filename": filename, "size_bytes": stored.size_bytes, "team_id": team_id},
+        meta={
+            "filename": filename,
+            "size_bytes": stored.size_bytes,
+            "team_id": team_id,
+            "source": source,
+        },
     )
     await session.flush()
     return UploadResult(meeting=await meeting_out(session, meeting), job=job_out(job))

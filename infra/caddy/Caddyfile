@@ -1,0 +1,45 @@
+# MeetMind reverse proxy. Caddy obtains and renews a Let's Encrypt certificate for MM_DOMAIN
+# automatically (ports 80 and 443 must be reachable from the internet, and the DNS A/AAAA
+# record must point at this server). HTTP is redirected to HTTPS.
+{
+	email {$MM_ACME_EMAIL}
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+{$MM_DOMAIN} {
+	encode zstd gzip
+
+	# Prometheus scrapes the API on the internal network; never expose /metrics publicly.
+	@metrics path /metrics /metrics/*
+	respond @metrics 404
+
+	# Uploads up to 4 GB (MM_MAX_UPLOAD_BYTES) plus multipart overhead.
+	request_body {
+		max_size 4200MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), geolocation=(), microphone=(self)"
+		-Server
+	}
+
+	reverse_proxy api:8000 {
+		# Stream server-sent events (Ask) and long uploads without buffering.
+		flush_interval -1
+		transport http {
+			read_timeout 30m
+			write_timeout 30m
+		}
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

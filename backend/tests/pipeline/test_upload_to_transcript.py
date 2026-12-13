@@ -52,16 +52,13 @@ async def test_upload_process_transcript_reprocess_edit_delete(client: httpx.Asy
     job = (await client.get(f"/api/v1/jobs/{job_id}")).json()
     assert job["status"] == "succeeded", job
     stages = {s["stage"]: s for s in job["stages"]}
-    assert set(stages) == {
-        "preprocess",
-        "vad",
-        "asr",
-        "diarize",
-        "align",
-        "intelligence",
-        "index",
-    }
+    from meetmind.pipeline.stages import STAGE_NAMES
+
+    assert list(stages) == STAGE_NAMES  # stage rows are created in pipeline order
     assert all(stages[name]["status"] == "done" for name in ("preprocess", "vad", "asr", "index"))
+    # Voice profiles and glossary terms are optional per organization.
+    assert stages["identify_speakers"]["status"] in ("done", "skipped")
+    assert stages["correct"]["status"] in ("done", "skipped")
     # Diarization runs when HF_TOKEN is configured, otherwise it is skipped with a reason; the
     # LLM stage likewise depends on a reachable model server.
     assert stages["diarize"]["status"] in ("done", "skipped")

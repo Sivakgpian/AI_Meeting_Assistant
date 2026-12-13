@@ -288,6 +288,9 @@ async def persist(
             )
         )
     await session.flush()
+    from meetmind.search.documents import refresh_meeting_search  # Phase 4 search document
+
+    await refresh_meeting_search(session, meeting.id)
     return row
 
 

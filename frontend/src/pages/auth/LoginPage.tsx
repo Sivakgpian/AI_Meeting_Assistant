@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useSetupStatus } from "@/lib/queries";
+import { OidcSignIn } from "@/components/enterprise/OidcSignIn";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/input";
@@ -41,6 +42,9 @@ export function LoginPage() {
         <CardDescription>Use your work email and password.</CardDescription>
       </CardHeader>
       <CardContent>
+        <div className="mb-4 empty:hidden">
+          <OidcSignIn from={(location.state as { from?: string } | null)?.from ?? "/"} />
+        </div>
         <form onSubmit={submit} className="space-y-4">
           <Field label="Email" htmlFor="email">
             <Input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />

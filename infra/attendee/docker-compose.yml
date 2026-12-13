@@ -1,0 +1,97 @@
+# Attendee meeting-bot engine as a MeetMind sidecar (Phase 5). Unmodified upstream code,
+# pinned to a release tag. Attendee publishes no official image, so it is built from the tag.
+#
+#   cd infra/attendee
+#   cp .env.example .env            # then fill the two generated keys (see docs/CAPTURE.md)
+#   docker compose build            # first build takes ~5-10 minutes (Chrome, Zoom SDK, ...)
+#   docker compose up -d
+#   docker compose exec attendee-app python manage.py migrate
+#   open http://localhost:8001      # sign up, confirm via the link in `docker compose logs attendee-app`
+#
+# Recordings go to MeetMind's SeaweedFS bucket over the `meetmind_default` network (start the
+# MeetMind core stack first: `make up`). MeetMind downloads them through Attendee's recording
+# API (short-lived presigned URL) and then asks Attendee to delete its copy.
+#
+# This profile follows upstream's single-host layout (LAUNCH_BOT_METHOD=celery: bots run inside
+# the worker container, one Chrome per bot, ~1-1.5 GB RAM each). For production use the
+# upstream Kubernetes launcher (LAUNCH_BOT_METHOD=kubernetes) and attendee.settings.production.
+name: meetmind-attendee
+
+x-attendee: &attendee
+  build:
+    context: https://github.com/attendee-labs/attendee.git#v1.113.0
+  image: meetmind/attendee:v1.113.0
+  env_file: .env
+  environment: &attendee-env
+    # Upstream's documented self-hosting mode; prints sign-up confirmation links to the log.
+    DJANGO_SETTINGS_MODULE: attendee.settings.development
+    POSTGRES_HOST: attendee-postgres
+    REDIS_URL: redis://attendee-redis:6379/5
+  networks: [attendee, meetmind]
+  extra_hosts:
+    # Webhooks to the MeetMind API running on the WSL/Docker host (port 8000).
+    - "host.docker.internal:host-gateway"
+  restart: unless-stopped
+  depends_on:
+    attendee-postgres:
+      condition: service_healthy
+    attendee-redis:
+      condition: service_started
+
+services:
+  attendee-app:
+    <<: *attendee
+    entrypoint: []
+    command: python manage.py runserver 0.0.0.0:8000
+    ports:
+      - "127.0.0.1:8001:8000"   # MeetMind's API already uses 8000
+
+  attendee-worker:
+    <<: *attendee
+    environment:
+      <<: *attendee-env
+      ENABLE_CHROME_SANDBOX: "false"
+    command: celery -A attendee worker -l INFO --concurrency 2
+    shm_size: "2gb"             # Chrome needs more than Docker's 64 MB default
+
+  attendee-scheduler:
+    <<: *attendee
+    entrypoint: []
+    command: python manage.py run_scheduler
+
+  attendee-postgres:
+    image: postgres:15.3-alpine
+    environment:
+      # The development settings module hard-codes these credentials.
+      POSTGRES_DB: attendee_development
+      POSTGRES_USER: attendee_development_user
+      POSTGRES_PASSWORD: attendee_development_user
+      PGDATA: /data/postgres
+    volumes:
+      - attendee-postgres:/data/postgres
+    networks: [attendee]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U attendee_development_user -d attendee_development"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  attendee-redis:
+    image: redis:7-alpine
+    volumes:
+      - attendee-redis:/data
+    networks: [attendee]
+    restart: unless-stopped
+
+networks:
+  attendee:
+    driver: bridge
+  meetmind:
+    # Created by the MeetMind core stack (infra/compose, project name "meetmind").
+    name: meetmind_default
+    external: true
+
+volumes:
+  attendee-postgres:
+  attendee-redis:

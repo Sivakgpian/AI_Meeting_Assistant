@@ -91,6 +91,17 @@ export function SpeakerChip({
     >
       {!active ? <SpeakerDot index={speaker.color_index} /> : null}
       <span className="truncate">{speaker.display_name}</span>
+      {speaker.source === "voiceprint" && speaker.confidence != null ? (
+        <span
+          className={cn(
+            "shrink-0 rounded-full px-1.5 text-[10px] font-medium leading-4",
+            active ? "bg-white/25 text-white" : "bg-primary-soft text-primary",
+          )}
+          title="Identified from an enrolled voice profile (cosine similarity). Assign or rename to correct it."
+        >
+          voice match {Math.round(speaker.confidence * 100)}%
+        </span>
+      ) : null}
     </span>
   );
 

@@ -4,6 +4,7 @@ from a thread-free single process, the API never calls them directly."""
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -54,7 +55,11 @@ def probe(path: Path) -> MediaInfo:
     if audio is None:
         raise AudioToolError("No audio stream found in the file")
     fmt = data.get("format", {})
-    duration = float(audio.get("duration") or fmt.get("duration") or 0.0)
+    duration = _as_float(audio.get("duration")) or _as_float(fmt.get("duration"))
+    if duration <= 0:
+        # Browser MediaRecorder WebM/Opus files carry no duration in their header (Phase 5
+        # recorder); decode once to measure it.
+        duration = decoded_duration(path)
     return MediaInfo(
         duration_s=duration,
         sample_rate=int(audio.get("sample_rate") or 0),
@@ -64,6 +69,42 @@ def probe(path: Path) -> MediaInfo:
         has_video=any(s.get("codec_type") == "video" for s in streams),
         bit_rate=int(fmt["bit_rate"]) if fmt.get("bit_rate") else None,
     )
+
+
+def _as_float(value: object) -> float:
+    """ffprobe reports missing values as absent or "N/A"."""
+    try:
+        return float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0.0
+
+
+_TIME_RE = re.compile(r"time=(\d+):(\d{2}):(\d{2}(?:\.\d+)?)")
+
+
+def decoded_duration(path: Path) -> float:
+    """Duration measured by decoding the first audio stream (for headers without one)."""
+    cmd = [
+        _bin("ffmpeg"),
+        "-hide_banner",
+        "-nostdin",
+        "-i",
+        str(path),
+        "-map",
+        "0:a:0",
+        "-vn",
+        "-f",
+        "null",
+        "-",
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)  # noqa: S603
+    if res.returncode != 0:
+        raise AudioToolError(f"ffmpeg failed: {res.stderr.strip()[-500:]}")
+    matches = _TIME_RE.findall(res.stderr)
+    if not matches:
+        return 0.0
+    hours, minutes, seconds = matches[-1]
+    return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
 
 
 def _run(cmd: list[str]) -> None:

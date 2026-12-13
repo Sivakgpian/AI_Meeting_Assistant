@@ -30,3 +30,27 @@ fmt:
 	cd backend && uv run ruff format . && uv run ruff check --fix .
 frontend:      ## Vite dev server (Node on Windows or WSL)
 	cd frontend && pnpm dev
+
+# --- Production (Phase 7, see docs/DEPLOYMENT.md) ----------------------------------------
+COMPOSE_PROD := docker compose --env-file .env -f infra/compose/compose.prod.yml
+PROFILES ?=
+
+.PHONY: prod-config prod-build prod-up prod-down prod-logs prod-ps prod-migrate backup
+
+prod-config:   ## validate the production compose file against .env
+	$(COMPOSE_PROD) --profile monitoring config --quiet && echo "compose.prod.yml OK"
+prod-build:
+	$(COMPOSE_PROD) build
+prod-up:       ## build, migrate and start the production stack (PROFILES="--profile monitoring")
+	infra/scripts/seaweedfs-config.sh
+	$(COMPOSE_PROD) $(PROFILES) up -d --build
+prod-down:
+	$(COMPOSE_PROD) --profile monitoring down
+prod-logs:
+	$(COMPOSE_PROD) $(PROFILES) logs -f --tail=200
+prod-ps:
+	$(COMPOSE_PROD) --profile monitoring ps
+prod-migrate:
+	$(COMPOSE_PROD) run --rm migrate
+backup:        ## database dump + bucket mirror into /var/backups/meetmind (BACKUP_DIR=...)
+	infra/scripts/backup.sh $(BACKUP_DIR)

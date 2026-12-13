@@ -10,7 +10,6 @@ from typing import Annotated, Literal
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-
 # D:\AI_Meeting_Assistant\vendor in a checkout (meetmind/core/settings.py -> repo root).
 REPO_VENDOR_DIR = Path(__file__).resolve().parents[3] / "vendor"
 
@@ -111,12 +110,63 @@ class Settings(BaseSettings):
     attendee_api_key: str | None = None
     attendee_webhook_secret: str | None = None
     bot_display_name: str = "MeetMind Notetaker (recording)"
+    # Public URL Attendee should POST bot events to (bot-level webhook), e.g.
+    # https://meetmind.example.com/api/v1/capture/attendee/webhook. Empty -> rely on a
+    # project-level webhook configured in Attendee, or on polling (capture_sync_interval_s).
+    attendee_webhook_url: str | None = None
+    # Rewrites the scheme/host of Attendee's presigned recording URL (keeping the signed Host
+    # header) when the storage host Attendee signs for is not resolvable from MeetMind.
+    attendee_download_base_url: str | None = None
+    attendee_delete_after_fetch: bool = True  # remove Attendee's copy once MeetMind stored it
+    attendee_timeout_s: float = 30.0
+    capture_sync_interval_s: int = 60  # worker polls active bots (webhook fallback); 0 = off
+
+    # Speaker identification (Phase 6). Cosine similarity of a meeting cluster centroid to a
+    # profile centroid must reach the threshold and beat the next-best profile by the margin.
+    # Defaults come from `meetmind speakers calibrate` (docs/BENCHMARKS.md).
+    speaker_identification_enabled: bool = True
+    speaker_match_threshold: float = 0.55
+    speaker_match_margin: float = 0.10
+    speaker_profile_retention_days: int = 365
+    speaker_learn_from_confirmations: bool = True
+    # Never learn a voice far from the profile: above the highest different-speaker score of the
+    # calibration run (0.288), below in-session same-speaker scores (>= 0.77).
+    speaker_learn_min_score: float = 0.35
+    speaker_max_confirmed_samples: int = 20
+    speaker_max_enrollment_samples: int = 5
+    speaker_centroid_retention_days: int = 90  # unmatched meeting centroids are purged after this
+    speaker_enroll_timeout_s: int = 300
+
+    # Enterprise (Phase 7)
+    metrics_token: str | None = None  # bearer token required by GET /metrics when set
+    oidc_google_client_id: str | None = None
+    oidc_google_client_secret: str | None = None
+    oidc_microsoft_client_id: str | None = None
+    oidc_microsoft_client_secret: str | None = None
+    # "organizations" = any work/school tenant (email must be verified by the tenant: xms_edov);
+    # a tenant GUID restricts sign-in to that directory (recommended).
+    oidc_microsoft_tenant: str = "organizations"
+    oidc_auto_provision: bool = False  # create unknown users on first OIDC sign-in
+    oidc_allowed_domains: Annotated[list[str], NoDecode] = []  # empty = any domain
+    calendar_sync_interval_s: int = 300
+    calendar_lookahead_h: int = 24
+    calendar_join_window_s: int = 120  # auto-join when an event starts within this window
+    calendar_max_ics_bytes: int = 5 * 1024 * 1024
+    calendar_allow_private_urls: bool = False  # allow ICS URLs on private/loopback addresses
+    worker_maintenance: bool = True  # retention (daily) + calendar sync loops in the worker
 
     @field_validator("cors_origins", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
+        return value
+
+    @field_validator("oidc_allowed_domains", mode="before")
+    @classmethod
+    def _split_domains(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [item.strip().lower().lstrip("@") for item in value.split(",") if item.strip()]
         return value
 
     @property

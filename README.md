@@ -63,6 +63,21 @@ Status: **Phase 0 (foundation) complete; Phase 1 (upload-to-transcript) in progr
    (`qwen3.5:4b` or more). Switch to a hosted model with `MM_LLM_PROVIDER=anthropic` plus
    `MM_LLM_API_KEY`, or any OpenAI-compatible server with `MM_LLM_PROVIDER=openai_compat`.
 
+## Glossary and benchmarks
+
+Add product names, acronyms and their usual misrecognitions on the **Glossary** page (org admins
+for the whole organisation, team admins for their team). Every new or reprocessed meeting gets a
+`glossary_corrected` transcript version; the verbatim ASR version stays in the version history.
+
+```bash
+cd backend
+uv run meetmind glossary export-nemo -o phrases.txt   # NeMo phrase-boosting file
+uv run meetmind bench list                           # benchmark datasets (AMI ES2002a)
+uv run meetmind bench run --dataset ami-es2002a-8min  # WER/CER, timestamps, terms -> benchmarks/reports/
+```
+
+Measured results and the comparison with the plan targets are in `docs/BENCHMARKS.md`.
+
 ## Tests
 
 ```bash

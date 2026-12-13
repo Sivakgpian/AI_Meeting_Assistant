@@ -2,7 +2,9 @@ import { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router";
 import {
   AudioLines,
+  Bot,
   CheckSquare,
+  CircleDot,
   ChevronsUpDown,
   Cpu,
   LayoutDashboard,
@@ -17,7 +19,13 @@ import {
   Monitor,
   Users,
   ScrollText,
+  Search,
+  Archive, // Phase 7
+  BarChart3, // Phase 7
+  CalendarClock, // Phase 7
+  BookA, // Phase 8 glossary
 } from "lucide-react";
+import { HeaderSearch } from "@/components/search/HeaderSearch";
 import { useAuth } from "@/lib/auth";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -35,8 +43,13 @@ import {
 const nav = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
   { to: "/meetings", label: "Meetings", icon: Mic },
+  { to: "/search", label: "Search", icon: Search },
   { to: "/action-items", label: "Action items", icon: CheckSquare },
   { to: "/upload", label: "Upload", icon: Upload },
+  { to: "/record", label: "Record", icon: CircleDot }, // Phase 5
+  { to: "/capture", label: "Capture", icon: Bot }, // Phase 5
+  { to: "/calendar", label: "Calendar", icon: CalendarClock }, // Phase 7
+  { to: "/glossary", label: "Glossary", icon: BookA }, // Phase 8 glossary
   { to: "/teams", label: "Teams", icon: Users },
 ];
 
@@ -44,6 +57,9 @@ const adminNav = [
   { to: "/admin/users", label: "People & invites", icon: ShieldCheck },
   { to: "/admin/audit", label: "Audit log", icon: ScrollText },
   { to: "/admin/system", label: "System", icon: Cpu },
+  { to: "/admin/voice-profiles", label: "Voice profiles", icon: AudioLines },
+  { to: "/admin/usage", label: "Usage", icon: BarChart3 }, // Phase 7
+  { to: "/admin/retention", label: "Data retention", icon: Archive }, // Phase 7
 ];
 
 function NavItem({ to, label, icon: Icon, end }: { to: string; label: string; icon: typeof Users; end?: boolean }) {
@@ -153,11 +169,12 @@ export function AppShell() {
         </div>
       ) : null}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 items-center gap-2 border-b border-border bg-bg-elevated px-4 md:hidden">
-          <Button variant="ghost" size="icon" onClick={() => setOpen(true)} aria-label="Open navigation">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-bg-elevated px-4 md:px-8">
+          <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setOpen(true)} aria-label="Open navigation">
             <Menu />
           </Button>
-          <span className="text-sm font-semibold">MeetMind</span>
+          <span className="text-sm font-semibold md:hidden">MeetMind</span>
+          <HeaderSearch className="ml-auto md:ml-0" />
         </header>
         <main className="flex-1 overflow-y-auto scrollbar-thin">
           <div className="mx-auto w-full max-w-6xl px-4 py-6 md:px-8 md:py-8">

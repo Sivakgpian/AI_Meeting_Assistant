@@ -78,9 +78,19 @@ def main(once: bool = False) -> int:
         for sig in (signal.SIGINT, signal.SIGTERM):
             with contextlib.suppress(NotImplementedError):
                 loop.add_signal_handler(sig, stop.set)
+        # Phase 7: retention + calendar loops run beside job processing (not in --once mode).
+        from meetmind.worker.maintenance import start_maintenance, stop_maintenance
+
+        maintenance = [] if once else start_maintenance(stop)
+        # Phase 5: poll active Attendee bots every MM_CAPTURE_SYNC_INTERVAL_S (webhook fallback).
+        from meetmind.capture.loop import start_capture_sync
+
+        if not once:
+            maintenance = [*maintenance, *start_capture_sync(stop)]
         try:
             return await worker_loop(stop, once=once)
         finally:
+            await stop_maintenance(maintenance)
             await close_redis()
             await dispose_engine()
 

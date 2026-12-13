@@ -30,16 +30,19 @@ import {
   useUnmergeSpeaker,
 } from "@/lib/queries";
 import { useMeetingProgress } from "@/lib/ws";
+import { useDeepLinkSeek } from "@/lib/deeplink";
 import { indexSpeakers } from "@/lib/speakers";
 import type { TranscriptVersion, Visibility } from "@/lib/types";
 import { cn, formatDate, formatDuration } from "@/lib/utils";
 import { PageHeader } from "@/app/shell";
 import type { SpeakerActions } from "@/components/meetings/SpeakerChip";
 import { IntelligencePanel, type SpeakersTabProps } from "@/components/meetings/IntelligencePanel";
+import { ExportMenu } from "@/components/meetings/ExportMenu";
 import { StageTimeline } from "@/components/meetings/StageTimeline";
 import { MeetingStatusBadge, PLATFORM_LABEL } from "@/components/meetings/StatusBadge";
 import { TranscriptView } from "@/components/meetings/Transcript";
 import { WaveformPlayer } from "@/components/meetings/WaveformPlayer";
+import { ShareButton } from "@/components/enterprise/ShareDialog"; // Phase 7
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -103,14 +106,9 @@ export function MeetingDetailPage() {
 
   useEffect(() => () => resetPlayer(), [meetingId, resetPlayer]);
 
-  // Deep link ?t=123 seeks once audio metadata is known.
-  const t = params.get("t");
-  useEffect(() => {
-    if (t && audio.data) {
-      const n = Number(t);
-      if (!Number.isNaN(n)) setTimeout(() => seek(n), 300);
-    }
-  }, [t, audio.data?.url, seek]);
+  // Deep link ?t=123 (Phase 4): scroll the transcript when it renders, seek once audio is ready.
+  const segmentStarts = useMemo(() => transcript.data?.segments.map((s) => s.start_s) ?? null, [transcript.data]);
+  useDeepLinkSeek(meetingId, params.get("t"), { segmentStarts, hasAudio: !!audio.data?.url });
 
   // When processing finishes (seen via WebSocket or via polling), refresh everything. Only a
   // transition from an in-flight state to a terminal one counts: the initial load of a ready
@@ -320,6 +318,13 @@ export function MeetingDetailPage() {
         actions={
           <>
             <MeetingStatusBadge status={m.status} progress={live?.overall_pct ?? currentJob?.progress} />
+            <ExportMenu
+              meetingId={m.id}
+              versionId={viewingOld ? versionParam : null}
+              hasNotes={!!intel.data}
+              disabled={!m.current_version_id && !intel.data}
+            />
+            {canEdit ? <ShareButton meetingId={m.id} /> : null}
             {canEdit ? (
               <Dropdown>
                 <DropdownTrigger asChild>
@@ -329,6 +334,8 @@ export function MeetingDetailPage() {
                   <DropdownItem onSelect={openEdit}><Pencil /> Edit details</DropdownItem>
                   <DropdownSeparator />
                   <DropdownLabel>Reprocess</DropdownLabel>
+                  <DropdownItem disabled={isProcessing} onSelect={() => void doReprocess("correct")}><RefreshCw /> Apply glossary again</DropdownItem>
+                  <DropdownItem disabled={isProcessing} onSelect={() => void doReprocess("identify_speakers")}><RefreshCw /> Identify speakers again</DropdownItem>
                   <DropdownItem disabled={isProcessing} onSelect={() => void doReprocess("asr")}><RefreshCw /> Transcribe again</DropdownItem>
                   <DropdownItem disabled={isProcessing} onSelect={() => void doReprocess("preprocess")}><RefreshCw /> Everything from scratch</DropdownItem>
                   <DropdownSeparator />

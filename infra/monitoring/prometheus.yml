@@ -1,0 +1,16 @@
+# Prometheus for MeetMind (compose profile "monitoring"). Scrapes the API's /metrics on the
+# internal network with the MM_METRICS_TOKEN bearer token (mounted as a compose secret).
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+scrape_configs:
+  - job_name: meetmind
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/metrics_token
+    static_configs:
+      - targets: ["api:8000"]
+        labels:
+          service: meetmind-api

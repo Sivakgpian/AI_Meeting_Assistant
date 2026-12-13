@@ -1,0 +1,232 @@
+# MeetMind production stack (single Ubuntu server with an NVIDIA GPU). See docs/DEPLOYMENT.md.
+#
+#   make prod-up            # build images, migrate, start everything behind Caddy (HTTPS)
+#   make prod-up PROFILES="--profile monitoring"   # plus Prometheus + Grafana
+#
+# Every service reads ../../.env; database/redis/storage URLs are overridden to the internal
+# service names here. Only Caddy publishes ports (80/443). Grafana listens on 127.0.0.1:3000.
+name: meetmind-prod
+
+x-app-env: &app-env
+  MM_ENV: production
+  MM_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-meetmind}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-meetmind}
+  MM_REDIS_URL: redis://redis:6379/0
+  MM_S3_ENDPOINT_URL: http://storage:8333
+  MM_BASE_URL: https://${MM_DOMAIN:?set MM_DOMAIN in .env}
+  MM_CORS_ORIGINS: https://${MM_DOMAIN}
+  MM_TRUST_PROXY: "true"
+  MM_COOKIE_SECURE: "true"
+  MM_MODELS_DIR: /models
+  MM_WORK_DIR: /work
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-meetmind}
+      POSTGRES_USER: ${POSTGRES_USER:-meetmind}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-meetmind} -d ${POSTGRES_DB:-meetmind}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    shm_size: 256mb
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  storage:
+    # SeaweedFS single-node S3 (Apache-2.0). Credentials come from seaweedfs-s3.prod.json,
+    # generated from .env by `make prod-up` (see infra/scripts/seaweedfs-config.sh).
+    image: chrislusf/seaweedfs:3.97
+    command: >
+      server -s3 -dir=/data -ip=storage -ip.bind=0.0.0.0
+      -s3.port=8333 -master.port=9333 -volume.port=8080 -filer.port=8888
+      -s3.config=/etc/seaweedfs/s3.json -volume.max=0 -master.volumeSizeLimitMB=1024
+    volumes:
+      - storage-data:/data
+      - ./seaweedfs-s3.prod.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8333/status >/dev/null 2>&1 || wget -qO- http://127.0.0.1:9333/cluster/status >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:0.13.5
+    environment:
+      OLLAMA_KEEP_ALIVE: 10m
+      OLLAMA_MAX_LOADED_MODELS: "1"
+    volumes:
+      - ollama-data:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    # One-shot: apply database migrations before the API and worker start.
+    image: meetmind-api:${MM_IMAGE_TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.api
+    env_file: ../../.env
+    environment: *app-env
+    command: ["meetmind", "migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    # FastAPI + the built SPA (Dockerfile.api builds the frontend into the image).
+    image: meetmind-api:${MM_IMAGE_TAG:-latest}
+    env_file: ../../.env
+    environment:
+      <<: *app-env
+      MM_LLM_BASE_URL: ${MM_LLM_BASE_URL_PROD:-http://ollama:11434}
+    command:
+      ["uvicorn", "meetmind.api.app:app", "--host", "0.0.0.0", "--port", "8000",
+       "--proxy-headers", "--forwarded-allow-ips", "*", "--workers", "${MM_API_WORKERS:-2}"]
+    volumes:
+      - work-data:/work
+      - models-data:/models  # Phase 6 enrollment reads the pyannote embedding model the worker cached
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      storage:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/v1/health/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  worker:
+    # Pipeline worker on the GPU (CUDA runtime image, onnxruntime-gpu + torch cu128).
+    # Also runs the daily retention job and the calendar sync/auto-join loops.
+    image: meetmind-worker:${MM_IMAGE_TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.worker
+    env_file: ../../.env
+    environment:
+      <<: *app-env
+      MM_DEVICE: ${MM_DEVICE:-cuda}
+      MM_LLM_BASE_URL: ${MM_LLM_BASE_URL_PROD:-http://ollama:11434}
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    volumes:
+      - models-data:/models
+      - work-data:/work
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      storage:
+        condition: service_healthy
+    stop_grace_period: 60s
+    restart: unless-stopped
+
+  caddy:
+    # TLS termination with automatic Let's Encrypt certificates for MM_DOMAIN.
+    image: caddy:2.10-alpine
+    environment:
+      MM_DOMAIN: ${MM_DOMAIN:?set MM_DOMAIN in .env}
+      MM_ACME_EMAIL: ${MM_ACME_EMAIL:-}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # --- Monitoring (optional): docker compose ... --profile monitoring up -d ------------------
+  prometheus:
+    image: prom/prometheus:v3.7.3
+    profiles: ["monitoring"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=30d
+    volumes:
+      - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    secrets:
+      - metrics_token
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.3.0
+    profiles: ["monitoring"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    ports:
+      - "127.0.0.1:3000:3000"  # reach it through an SSH tunnel
+    volumes:
+      - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+secrets:
+  metrics_token:
+    environment: MM_METRICS_TOKEN
+
+networks:
+  default:
+    name: meetmind-prod
+
+volumes:
+  postgres-data:
+  storage-data:
+  ollama-data:
+  models-data:
+  work-data:
+  caddy-data:
+  caddy-config:
+  prometheus-data:
+  grafana-data:

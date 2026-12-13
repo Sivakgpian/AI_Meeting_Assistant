@@ -52,6 +52,16 @@ export function MeetingsPage() {
     setPages([]);
   };
 
+  // Date range (local calendar days, inclusive) sent as ISO instants.
+  const [dates, setDates] = useState({ from: "", to: "" });
+  const setDate = (which: "from" | "to", day: string) => {
+    setDates((d) => ({ ...d, [which]: day }));
+    if (!day) return update({ [which]: undefined });
+    const [y, mo, d] = day.split("-").map(Number);
+    const instant = which === "from" ? new Date(y, mo - 1, d, 0, 0, 0, 0) : new Date(y, mo - 1, d, 23, 59, 59, 999);
+    update({ [which]: instant.toISOString() });
+  };
+
   const items = cursor ? [...pages, ...(meetings.data?.items ?? [])] : (meetings.data?.items ?? []);
   const loadMore = () => {
     if (!meetings.data?.next_cursor) return;
@@ -95,8 +105,18 @@ export function MeetingsPage() {
             <option key={k} value={k}>{v}</option>
           ))}
         </Select>
+        <Input type="date" value={dates.from} max={dates.to || undefined} onChange={(e) => setDate("from", e.target.value)} className="w-38" aria-label="From date" title="From" />
+        <Input type="date" value={dates.to} min={dates.from || undefined} onChange={(e) => setDate("to", e.target.value)} className="w-38" aria-label="To date" title="To" />
         <span className="ml-auto text-xs text-fg-subtle">{meetings.data ? `${meetings.data.total} meeting${meetings.data.total === 1 ? "" : "s"}` : ""}</span>
       </div>
+      {filters.q?.trim() ? (
+        <p className="-mt-2 mb-4 text-xs text-fg-muted">
+          Filtering by title.{" "}
+          <Link to={`/search?q=${encodeURIComponent(filters.q.trim())}`} className="font-medium text-primary hover:underline">
+            Search transcripts and notes for “{filters.q.trim()}”
+          </Link>
+        </p>
+      ) : null}
 
       {meetings.isLoading ? (
         <PageLoader />
