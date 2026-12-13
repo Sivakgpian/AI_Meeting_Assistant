@@ -63,6 +63,21 @@ Status: **Phase 0 (foundation) complete; Phase 1 (upload-to-transcript) in progr
    (`qwen3.5:4b` or more). Switch to a hosted model with `MM_LLM_PROVIDER=anthropic` plus
    `MM_LLM_API_KEY`, or any OpenAI-compatible server with `MM_LLM_PROVIDER=openai_compat`.
 
+   For quick testing without installing anything, Google's Gemini API has a free tier and speaks
+   the OpenAI-compatible shape:
+
+   ```env
+   MM_LLM_PROVIDER=openai_compat
+   MM_LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+   MM_LLM_MODEL=gemini-2.5-flash
+   MM_LLM_API_KEY=<key from https://aistudio.google.com/apikey>
+   ```
+
+   The free tier is rate-limited (around 10 requests/minute, 250/day for `gemini-2.5-flash` at
+   the time of writing — check <https://ai.google.dev/gemini-api/docs/rate-limits> for current
+   numbers), fine for trying the feature on one meeting at a time but not for production volume.
+   Read Google's terms before sending real meeting content to a third-party API.
+
 ## Glossary and benchmarks
 
 Add product names, acronyms and their usual misrecognitions on the **Glossary** page (org admins

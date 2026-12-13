@@ -76,7 +76,11 @@ class IntelligenceStage:
             try:
                 run = await summarizer.run(header, loaded.lines)
             except LLMError as exc:
-                raise RuntimeError(f"LLM summarization failed: {exc}") from exc
+                # A transcript already exists; notes are best-effort (module docstring), so a
+                # generation failure (timeout, truncated output, invalid JSON even after retry)
+                # skips this stage rather than failing the whole job, exactly like an
+                # unreachable server above.
+                raise StageSkipped(f"LLM summarization failed: {exc}") from exc
         finally:
             await provider.aclose()
 

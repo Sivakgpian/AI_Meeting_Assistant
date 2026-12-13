@@ -1,12 +1,15 @@
-"""Any OpenAI-compatible `/v1/chat/completions` server (vLLM, OpenAI, Ollama's compat layer).
-Structured output through `response_format=json_schema`, falling back to `json_object` plus the
-schema in the prompt when the server rejects the strict form."""
+"""Any OpenAI-compatible chat-completions server: OpenAI itself, vLLM, Ollama's compat layer,
+and hosted ones that use a non-"/v1" path for the same shape (Gemini's is
+"/v1beta/openai", with no further "/v1" segment). Structured output through
+`response_format=json_schema`, falling back to `json_object` plus the schema in the prompt when
+the server rejects the strict form."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -20,7 +23,12 @@ class OpenAICompatProvider:
     def __init__(self, settings: Settings) -> None:
         self.model = settings.llm_model
         base = settings.llm_base_url.rstrip("/")
-        self._base_url = base if base.endswith("/v1") else base + "/v1"
+        # A bare host (just "http://host:port", the common OpenAI/vLLM/Ollama shorthand) gets the
+        # conventional "/v1" appended. A base URL that already has its own path (Gemini's
+        # OpenAI-compatible endpoint is "https://generativelanguage.googleapis.com/v1beta/openai",
+        # which is already fully versioned and must not get a second "/v1") is used exactly as
+        # given, so `MM_LLM_BASE_URL` is always "whatever precedes /chat/completions".
+        self._base_url = base if urlsplit(base).path not in ("", "/") else base + "/v1"
         self._temperature = settings.llm_temperature
         headers = {}
         if settings.llm_api_key:
