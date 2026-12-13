@@ -311,7 +311,11 @@ async def audio_stream(
     if recording is None or recording.meeting_id != meeting_id:
         raise NotFoundError("Recording not found")
     storage = get_storage()
-    size: int = recording.size_bytes or await run_in_threadpool(storage.size, recording.storage_key)
+    size: int = (
+        recording.size_bytes
+        if recording.size_bytes is not None
+        else await run_in_threadpool(storage.size, recording.storage_key)
+    )
     media_type = recording.mime or "application/octet-stream"
     start, end = 0, size - 1
     status = 200
