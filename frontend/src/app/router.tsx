@@ -8,6 +8,7 @@ import { SetupPage } from "@/pages/auth/SetupPage";
 import { AuditPage } from "@/pages/admin/AuditPage";
 import { UsersPage } from "@/pages/admin/UsersPage";
 import { DashboardPage } from "@/pages/DashboardPage";
+import { ErrorPage } from "@/pages/ErrorPage";
 import { MeetingDetailPage } from "@/pages/meetings/MeetingDetailPage";
 import { MeetingsPage } from "@/pages/meetings/MeetingsPage";
 import { UploadPage } from "@/pages/meetings/UploadPage";
@@ -19,6 +20,7 @@ import { TeamsPage } from "@/pages/teams/TeamsPage";
 export const router = createBrowserRouter([
   {
     element: <Root />,
+    errorElement: <ErrorPage />,
     children: [
       {
         element: <AuthLayout />,
