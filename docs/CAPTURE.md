@@ -68,8 +68,10 @@ been run against a real meeting. Nothing in this table is claimed beyond what wa
 ## Running Attendee (sidecar)
 
 Attendee: <https://github.com/attendee-labs/attendee> (Elastic License 2.0; free for internal
-use). Pinned release: **v1.113.0** (2026-12-11). Attendee publishes no official image, so
-`infra/attendee/docker-compose.yml` builds that tag from Git.
+use). Pinned release: **v1.113.0** (2026-12-11). Releases are pushed to GHCR but the image is not
+publicly pullable (checked 2026-12-13), so `infra/attendee/docker-compose.yml` builds that tag from
+Git. The image is **x86-only** (`--platform=linux/amd64`, amd64 Chrome; ARM64 is an open upstream
+roadmap item), so it cannot run on ARM hosts such as Oracle's free A1 VMs.
 
 1. Start MeetMind's core stack first (`make up`): Attendee joins the `meetmind_default` network
    to store recordings in the SeaweedFS bucket.
@@ -94,8 +96,10 @@ use). Pinned release: **v1.113.0** (2026-12-11). Attendee publishes no official 
 
    Restart the API and the worker. `/capture` shows the configuration reason until this is done.
 
-Resources: each bot runs one Chrome inside `attendee-worker` (~1-1.5 GB RAM). On the dev PC
-(5 GB for WSL) run one bot at a time and stop Attendee when it is not needed
+Resources: each bot runs one Chrome inside `attendee-worker`. Upstream's Kubernetes launcher
+reserves 4 vCPU, 4 GiB RAM and 10 GiB disk per bot pod (`bots/bot_pod_creator`); real usage for an
+audio-only bot is not measured. `--concurrency 2` in our compose allows two bots at once. On the
+dev PC (5 GB for WSL) run one bot at a time and stop Attendee when it is not needed
 (`docker compose stop`). Production: follow upstream's Kubernetes launcher
 (`LAUNCH_BOT_METHOD=kubernetes`) with `attendee.settings.production`, HTTPS webhooks
 (`REQUIRE_HTTPS_WEBHOOKS=true`) and SMTP for the dashboard.
@@ -116,12 +120,19 @@ From Attendee's guides (<https://docs.attendee.dev/guides/signedinbots>, README)
 | Platform | Guest join | What the company must provide |
 |---|---|---|
 | Google Meet | works when the host admits the bot (or the meeting allows it); blocked for Workspace meetings restricted to the organisation | For signed-in bots: a Google Workspace domain with a dedicated, non-admin **notetaker account**, SAML SSO with Attendee as identity provider (certificate + key uploaded under Settings -> Bot Logins), request flag `google_meet_settings.use_login`. Google limits concurrent meetings per account. |
-| Microsoft Teams | anonymous join works when the tenant allows anonymous users and someone admits the bot from the lobby | For signed-in bots: an **M365 bot account** (dedicated tenant recommended, no MFA), added under Settings -> Bot Logins (Teams), flag `teams_settings.use_login`. |
+| Microsoft Teams | anonymous join needs a tenant that allows anonymous users and someone to admit the bot. Since mid-2026 Teams also **detects external bots by default** (MC1251206): detected bots wait in the lobby even when bypass is allowed, unregistered ones are listed as "Suspected threats", and `ExternalBotAccessMode BlockDetectedBots` (MC1459141) stops them entirely. For meetings in our own tenant the admin sets `Set-CsTeamsMeetingPolicy -ExternalBotAccessMode AllowAllBots` on the policy of MeetMind users (spelling differs between Microsoft pages; check with `Get-CsTeamsMeetingPolicy`). Attendee v1.113.0 hides non-signed-in Teams bots from this detection; do not rely on that, it evades a Microsoft security control and can break at any time | For signed-in bots: an **M365 bot account** (dedicated tenant recommended, no MFA), added under Settings -> Bot Logins (Teams), flag `teams_settings.use_login`. A bot account from another tenant joins as "External" and is still subject to bot detection. Signed-in bots do not work for Teams personal (`teams.live.com`) meetings (upstream issue #1118). |
 | Zoom | **pending**: needs a Zoom Marketplace "General App" with the Meeting SDK enabled (client id/secret under Attendee project credentials); an unpublished app only joins its owner's meetings | For meetings that forbid anonymous joins: a **signed-in bot user** and a ZAK token service (`callback_settings.zoom_tokens_url`; ZAK tokens live 5 minutes). Not wired into MeetMind yet. |
 
 MeetMind does not send the signed-in flags yet; they become per-organisation settings once an
 account exists to test them. The PoC script accepts `--google-login` / `--teams-login` to try
-them directly.
+them directly. MeetMind also does not send `automatic_leave_settings` yet, so Attendee's defaults
+apply: leave after 15 minutes in the lobby, after 60 s as the only participant, and after 10 minutes
+of silence once the bot has been in for 20 minutes (a quiet meeting can lose its bot).
+
+For Teams-only organisations a route without any bot exists: Microsoft Graph serves Teams' own
+cloud recordings (`OnlineMeetingRecording.Read.All` plus an application access policy, change
+notifications on `getAllRecordings`; Teams APIs are unmetered since 2025-08-25). Not built; see
+docs/MVP_DEPLOYMENT.md section 4.
 
 ## Proof of concept procedure
 

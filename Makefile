@@ -32,7 +32,8 @@ frontend:      ## Vite dev server (Node on Windows or WSL)
 	cd frontend && pnpm dev
 
 # --- Production (Phase 7, see docs/DEPLOYMENT.md) ----------------------------------------
-COMPOSE_PROD := docker compose --env-file .env -f infra/compose/compose.prod.yml
+# CPU-only server (no NVIDIA GPU): make prod-up COMPOSE_OVERRIDES="-f infra/compose/compose.cpu.yml"
+COMPOSE_PROD := docker compose --env-file .env -f infra/compose/compose.prod.yml $(COMPOSE_OVERRIDES)
 PROFILES ?=
 
 .PHONY: prod-config prod-build prod-up prod-down prod-logs prod-ps prod-migrate backup

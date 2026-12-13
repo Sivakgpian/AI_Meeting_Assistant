@@ -1,0 +1,28 @@
+# CPU-only override for compose.prod.yml: a server without an NVIDIA GPU (free-tier VMs, the MVP).
+#
+#   docker compose --env-file .env -f infra/compose/compose.prod.yml -f infra/compose/compose.cpu.yml up -d --build
+#   (or: make prod-up COMPOSE_OVERRIDES="-f infra/compose/compose.cpu.yml")
+#
+# The worker runs from the API image (python:3.12-slim + the "cpu" extra: torch CPU, pyannote,
+# onnxruntime CPU) instead of the CUDA image, and Ollama is not started: point
+# MM_LLM_BASE_URL_PROD at a hosted model (Gemini, see README) or at an Ollama you run elsewhere.
+# Diarization on CPU takes about 2-3x the audio length; ASR stays fast.
+services:
+  worker:
+    image: meetmind-api:${MM_IMAGE_TAG:-latest}
+    build: !reset null
+    command: ["meetmind", "worker"]
+    healthcheck:
+      disable: true   # the image's healthcheck probes the API port, which the worker does not serve
+    environment:
+      MM_DEVICE: cpu
+      MM_LLM_BASE_URL: ${MM_LLM_BASE_URL_PROD:?set MM_LLM_BASE_URL_PROD in .env (no Ollama in the CPU stack)}
+    deploy: !reset null
+
+  api:
+    environment:
+      MM_LLM_BASE_URL: ${MM_LLM_BASE_URL_PROD:?set MM_LLM_BASE_URL_PROD in .env (no Ollama in the CPU stack)}
+
+  ollama:
+    profiles: ["ollama"]   # not started unless --profile ollama
+    deploy: !reset null
