@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import asdict
+
 from fastapi import APIRouter, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
@@ -12,10 +14,12 @@ from meetmind.auth.deps import CurrentUser, OrgAdmin, SessionDep
 from meetmind.core.errors import ConflictError, NotFoundError
 from meetmind.core.settings import get_settings
 from meetmind.db.models import Job, JobKind, JobStatus
+from meetmind.intelligence.providers import create_provider
 from meetmind.jobs import queue
 from meetmind.meetings.access import get_meeting_for_edit, get_meeting_for_view
 from meetmind.pipeline.gpu import gpu_info, resolve_device
 from meetmind.pipeline.stages.diarize import diarization_configured
+from meetmind.pipeline.stages.intelligence import intelligence_configured
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -46,8 +50,15 @@ async def system(session: SessionDep, user: OrgAdmin) -> WorkerSystemOut:
         select(func.count()).select_from(Job).where(Job.status == JobStatus.running)
     )
     diar_ok, diar_reason = diarization_configured(settings)
+    llm_ok, llm_reason = intelligence_configured(settings)
+    if llm_ok:
+        provider = create_provider(settings)
+        try:
+            llm_ok, llm_reason = await provider.check()
+        finally:
+            await provider.aclose()
     return WorkerSystemOut(
-        gpu=info.__dict__,
+        gpu=asdict(info),
         device=device,
         device_reason=reason,
         asr_backend=settings.asr_backend,
@@ -55,6 +66,10 @@ async def system(session: SessionDep, user: OrgAdmin) -> WorkerSystemOut:
         diarization_backend=settings.diar_backend,
         diarization_configured=diar_ok,
         diarization_reason=diar_reason,
+        llm_provider=settings.llm_provider,
+        llm_model=settings.llm_model,
+        llm_configured=llm_ok,
+        llm_reason=llm_reason,
         queue_depth=int(depth or 0),
         running=int(running or 0),
     )

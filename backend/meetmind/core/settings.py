@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+
+# D:\AI_Meeting_Assistant\vendor in a checkout (meetmind/core/settings.py -> repo root).
+REPO_VENDOR_DIR = Path(__file__).resolve().parents[3] / "vendor"
 
 
 def _find_env_file() -> Path | None:
@@ -66,6 +71,11 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 4 * 1024 * 1024 * 1024
     work_dir: str = "/tmp/meetmind/work"  # noqa: S108 (scratch space for ffmpeg/model IO)
 
+    # Model weights (ASR, VAD, diarization) are cached here instead of ~/.cache, so every
+    # downloaded model lives in one place: <models_dir>/huggingface and <models_dir>/torch.
+    # Empty -> <repo>/vendor. Explicit HF_HOME / TORCH_HOME environment variables still win.
+    models_dir: str | None = None
+
     # Processing
     device: Literal["auto", "cuda", "cpu"] = "auto"
     asr_quantization: str | None = "int8"  # onnx-asr quantization variant (None = fp32)
@@ -82,13 +92,19 @@ class Settings(BaseSettings):
     diar_backend: str = "pyannote_community1"
     hf_token: str | None = Field(default=None, validation_alias="HF_TOKEN")
 
-    # LLM
-    llm_provider: Literal["openai_compat", "anthropic"] = "openai_compat"
-    llm_base_url: str = "http://localhost:11434/v1"
+    # LLM (Phase 3). ollama: native API (structured outputs via `format`, thinking off);
+    # openai_compat: vLLM / OpenAI / any /v1/chat/completions server; anthropic: Claude API.
+    llm_provider: Literal["ollama", "openai_compat", "anthropic"] = "ollama"
+    llm_base_url: str = "http://localhost:11434"
     llm_model: str = "qwen3.5:4b"
     llm_api_key: str | None = None
-    llm_num_ctx: int = 32768
-    llm_thinking: bool = False
+    llm_num_ctx: int = 32768  # context window the summarizer may fill (prompt + output)
+    llm_max_output_tokens: int = 4096
+    llm_temperature: float = 0.2
+    llm_timeout_s: float = 900.0  # CPU inference of a long meeting chunk can take minutes
+    llm_keep_alive: str = "10m"  # Ollama only: keep the model loaded between calls
+    llm_thinking: bool = False  # reasoning modes add hallucination on summaries (D-010)
+    llm_enabled: bool = True  # False skips the intelligence stage entirely
 
     # Capture
     attendee_url: str | None = None
@@ -111,7 +127,21 @@ class Settings(BaseSettings):
     def cookies_secure(self) -> bool:
         return self.cookie_secure if self.cookie_secure is not None else self.is_production
 
+    @property
+    def models_path(self) -> Path:
+        return Path(self.models_dir) if self.models_dir else REPO_VENDOR_DIR
+
+
+def apply_model_cache_env(settings: Settings) -> None:
+    """Point the Hugging Face and torch caches at `models_path`. Model libraries are imported
+    lazily (inside backend `load()`), after settings exist, so they pick these paths up."""
+    root = settings.models_path
+    os.environ.setdefault("HF_HOME", str(root / "huggingface"))
+    os.environ.setdefault("TORCH_HOME", str(root / "torch"))
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
-    return Settings()  # type: ignore[call-arg]
+    settings = Settings()  # type: ignore[call-arg]
+    apply_model_cache_env(settings)
+    return settings

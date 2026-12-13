@@ -13,6 +13,8 @@ export function SpeakersPanel({
   actions,
   filter,
   onToggleFilter,
+  summaries,
+  compact = false,
   className,
 }: {
   speakers: Speaker[]; // visible (unmerged) speakers
@@ -22,23 +24,28 @@ export function SpeakersPanel({
   actions: SpeakerActions;
   filter: string | null;
   onToggleFilter: (id: string) => void;
+  /** Per-speaker summaries from the meeting notes, keyed by speaker id. */
+  summaries?: Record<string, string>;
+  /** Single column without its own card: for a narrow side panel. */
+  compact?: boolean;
   className?: string;
 }) {
   const total = speakers.reduce((n, s) => n + s.talk_time_s, 0) || 1;
-  return (
-    <Card className={className}>
-      <CardContent className="p-4">
-        <div className="mb-3 flex items-center gap-2 text-sm font-medium">
-          <Users className="size-4 text-fg-muted" /> Speakers
-          <span className="text-fg-subtle">· {speakers.length}</span>
-          {editable ? <span className="ml-auto text-xs font-normal text-fg-subtle">Click a name to rename, assign, or merge</span> : null}
-        </div>
-        <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
-          {speakers.map((s) => {
-            const share = s.talk_time_s / total;
-            return (
-              <li key={s.id} className={cn("flex items-center gap-3", filter && filter !== s.id && "opacity-50")}>
-                <div className="w-44 shrink-0">
+  const body = (
+    <>
+      <div className="mb-3 flex items-center gap-2 text-sm font-medium">
+        <Users className="size-4 text-fg-muted" /> Speakers
+        <span className="text-fg-subtle">· {speakers.length}</span>
+        {editable ? <span className="ml-auto text-xs font-normal text-fg-subtle">Click a name to rename, assign, or merge</span> : null}
+      </div>
+      <ul className={cn("grid gap-x-6", compact ? "gap-y-3" : "gap-y-2 sm:grid-cols-2")}>
+        {speakers.map((s) => {
+          const share = s.talk_time_s / total;
+          const summary = summaries?.[s.id];
+          return (
+            <li key={s.id} className={cn(filter && filter !== s.id && "opacity-50")}>
+              <div className="flex items-center gap-3">
+                <div className={cn("shrink-0", compact ? "w-36" : "w-44")}>
                   <SpeakerChip
                     speaker={s}
                     others={speakers.filter((o) => o.id !== s.id)}
@@ -55,14 +62,21 @@ export function SpeakersPanel({
                     <div className="h-full rounded-full" style={{ width: `${Math.max(2, share * 100)}%`, background: speakerColor(s.color_index) }} />
                   </div>
                 </div>
-                <div className="w-28 shrink-0 text-right text-xs tabular-nums text-fg-muted" title={`${s.word_count} words in ${s.segment_count} turns`}>
+                <div className={cn("shrink-0 text-right text-xs tabular-nums text-fg-muted", compact ? "w-24" : "w-28")} title={`${s.word_count} words in ${s.segment_count} turns`}>
                   {formatDuration(s.talk_time_s)} · {Math.round(share * 100)}%
                 </div>
-              </li>
-            );
-          })}
-        </ul>
-      </CardContent>
+              </div>
+              {summary ? <p className="mt-1 text-sm leading-6 text-fg-muted">{summary}</p> : null}
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+  if (compact) return <div className={className}>{body}</div>;
+  return (
+    <Card className={className}>
+      <CardContent className="p-4">{body}</CardContent>
     </Card>
   );
 }

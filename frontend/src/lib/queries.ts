@@ -1,7 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { http } from "@/lib/api";
+import { ApiError, http } from "@/lib/api";
 import type {
+  ActionItem,
+  ActionItemList,
+  ActionItemPatch,
   AudioUrl,
+  Intelligence,
   AuditEntry,
   Health,
   Invite,
@@ -185,8 +189,23 @@ export const meetingKeys = {
   speakers: (id: string) => ["meetings", id, "speakers"] as const,
   peaks: (id: string) => ["meetings", id, "peaks"] as const,
   audio: (id: string) => ["meetings", id, "audio"] as const,
+  intelligence: (id: string) => ["meetings", id, "intelligence"] as const,
+  actionItems: (id: string) => ["meetings", id, "action-items"] as const,
   job: (id: string) => ["jobs", id] as const,
   system: ["jobs", "system"] as const,
+};
+
+export interface ActionItemFilters {
+  status?: "open" | "done" | "dismissed" | "all";
+  mine?: boolean;
+  team_id?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export const actionItemKeys = {
+  all: ["action-items"] as const, // prefix: every cross-meeting list
+  list: (filters: ActionItemFilters) => ["action-items", "list", filters] as const,
 };
 
 function toQuery(params: Record<string, string | number | undefined | null>) {
@@ -386,6 +405,137 @@ export function useUnmergeSpeaker(meetingId: string) {
     (speakerId: string) => http.post<Speaker[]>(`/meetings/${meetingId}/speakers/${speakerId}/unmerge`),
     { refetchAllVersions: true },
   );
+}
+
+// --- Meeting intelligence -------------------------------------------------------------------
+
+/**
+ * Current meeting notes; `null` means the meeting has none yet (404), which is not an error and
+ * is not retried. The detail page refetches this when the latest job finishes.
+ */
+export function useIntelligence(meetingId: string, enabled = true) {
+  return useQuery({
+    queryKey: meetingKeys.intelligence(meetingId),
+    queryFn: async (): Promise<Intelligence | null> => {
+      try {
+        return await http.get<Intelligence>(`/meetings/${meetingId}/intelligence`);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) return null;
+        throw err;
+      }
+    },
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+export function useMeetingActionItems(meetingId: string, enabled = true) {
+  return useQuery({
+    queryKey: meetingKeys.actionItems(meetingId),
+    queryFn: () => http.get<ActionItem[]>(`/meetings/${meetingId}/action-items`),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+export function useActionItems(filters: ActionItemFilters, enabled = true) {
+  return useQuery({
+    queryKey: actionItemKeys.list(filters),
+    queryFn: () =>
+      http.get<ActionItemList>(
+        `/action-items${toQuery({
+          status: filters.status,
+          mine: filters.mine ? "true" : undefined,
+          team_id: filters.team_id,
+          limit: filters.limit,
+          offset: filters.offset,
+        })}`,
+      ),
+    enabled,
+    placeholderData: (prev) => prev,
+  });
+}
+
+type ActionItemVars = { meetingId: string; itemId: string } & ActionItemPatch;
+
+/** Fields that can be shown before the server answers (owner/due names need the server). */
+function optimisticPatch(vars: ActionItemVars): Partial<ActionItem> {
+  const patch: Partial<ActionItem> = {};
+  if (vars.status) patch.status = vars.status;
+  if (vars.text !== undefined) patch.text = vars.text;
+  if (vars.clear_owner) {
+    patch.owner_user_id = null;
+    patch.owner_user_name = null;
+  }
+  if (vars.clear_due) patch.due_date = null;
+  else if (vars.due_date) patch.due_date = vars.due_date;
+  return patch;
+}
+
+/**
+ * Patches one action item everywhere it is cached: the meeting's notes (`intelligence.action_items`),
+ * the meeting's own list, and every cross-meeting list. Status/text changes apply optimistically.
+ */
+export function useUpdateActionItem() {
+  const qc = useQueryClient();
+  const applyEverywhere = (meetingId: string, itemId: string, apply: (item: ActionItem) => ActionItem) => {
+    const mapItem = (item: ActionItem) => (item.id === itemId ? apply(item) : item);
+    qc.setQueryData<Intelligence | null>(meetingKeys.intelligence(meetingId), (old) =>
+      old ? { ...old, action_items: old.action_items.map(mapItem) } : old,
+    );
+    qc.setQueryData<ActionItem[]>(meetingKeys.actionItems(meetingId), (old) => (old ? old.map(mapItem) : old));
+    qc.setQueriesData<ActionItemList>({ queryKey: actionItemKeys.all }, (old) =>
+      old ? { ...old, items: old.items.map(mapItem) } : old,
+    );
+  };
+  return useMutation({
+    mutationFn: ({ meetingId, itemId, ...body }: ActionItemVars) =>
+      http.patch<ActionItem>(`/meetings/${meetingId}/action-items/${itemId}`, body),
+    onMutate: async (vars) => {
+      await Promise.all([
+        qc.cancelQueries({ queryKey: meetingKeys.intelligence(vars.meetingId) }),
+        qc.cancelQueries({ queryKey: meetingKeys.actionItems(vars.meetingId) }),
+        qc.cancelQueries({ queryKey: actionItemKeys.all }),
+      ]);
+      const snapshot = {
+        intelligence: qc.getQueryData<Intelligence | null>(meetingKeys.intelligence(vars.meetingId)),
+        list: qc.getQueryData<ActionItem[]>(meetingKeys.actionItems(vars.meetingId)),
+        cross: qc.getQueriesData<ActionItemList>({ queryKey: actionItemKeys.all }),
+      };
+      const patch = optimisticPatch(vars);
+      applyEverywhere(vars.meetingId, vars.itemId, (item) => ({ ...item, ...patch }));
+      return snapshot;
+    },
+    onError: (_err, vars, snapshot) => {
+      if (!snapshot) return;
+      qc.setQueryData(meetingKeys.intelligence(vars.meetingId), snapshot.intelligence);
+      qc.setQueryData(meetingKeys.actionItems(vars.meetingId), snapshot.list);
+      for (const [key, data] of snapshot.cross) qc.setQueryData(key, data);
+    },
+    onSuccess: (item, vars) => {
+      // The server row carries resolved owner names; keep the list-only meeting fields.
+      applyEverywhere(vars.meetingId, vars.itemId, (old) => ({
+        ...item,
+        meeting_title: item.meeting_title ?? old.meeting_title,
+        meeting_starts_at: item.meeting_starts_at ?? old.meeting_starts_at,
+      }));
+    },
+    onSettled: (_item, _err, vars) => {
+      qc.invalidateQueries({ queryKey: meetingKeys.actionItems(vars.meetingId) });
+      qc.invalidateQueries({ queryKey: actionItemKeys.all });
+    },
+  });
+}
+
+export function useRegenerateIntelligence(meetingId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => http.post<Job>(`/meetings/${meetingId}/intelligence/regenerate`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: meetingKeys.detail(meetingId) });
+      qc.invalidateQueries({ queryKey: meetingKeys.all });
+    },
+  });
 }
 
 export function useCancelJob() {

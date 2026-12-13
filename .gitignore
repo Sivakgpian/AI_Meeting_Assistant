@@ -20,9 +20,11 @@ frontend/.vite/
 !.env.example
 infra/attendee/.env
 
-# Data and models
+# Data and models (all downloaded model weights live in vendor/, see vendor/README.md)
 data/
 models/
+vendor/*
+!vendor/README.md
 benchmarks/datasets/**/audio/
 benchmarks/reports/**/*.wav
 # Company recordings dropped into the samples folder stay local; only the AMI (CC BY 4.0) clips are tracked.

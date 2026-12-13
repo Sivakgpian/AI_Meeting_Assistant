@@ -4,13 +4,18 @@ import { ArrowLeft, History, MoreHorizontal, Pencil, RefreshCw, Search, Trash2, 
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { usePlayer } from "@/lib/player";
+import { useQueryClient } from "@tanstack/react-query";
 import {
+  actionItemKeys,
+  meetingKeys,
   useAudioUrl,
   useDeleteMeeting,
   useEditSegment,
+  useIntelligence,
   useJob,
   useMeeting,
   usePeaks,
+  useRegenerateIntelligence,
   useReprocess,
   useRestoreVersion,
   useRetryJob,
@@ -30,7 +35,7 @@ import type { TranscriptVersion, Visibility } from "@/lib/types";
 import { cn, formatDate, formatDuration } from "@/lib/utils";
 import { PageHeader } from "@/app/shell";
 import type { SpeakerActions } from "@/components/meetings/SpeakerChip";
-import { SpeakersPanel } from "@/components/meetings/SpeakersPanel";
+import { IntelligencePanel, type SpeakersTabProps } from "@/components/meetings/IntelligencePanel";
 import { StageTimeline } from "@/components/meetings/StageTimeline";
 import { MeetingStatusBadge, PLATFORM_LABEL } from "@/components/meetings/StatusBadge";
 import { TranscriptView } from "@/components/meetings/Transcript";
@@ -60,6 +65,7 @@ export function MeetingDetailPage() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const toast = useToast();
+  const qc = useQueryClient();
   const user = useAuth((s) => s.user)!;
   const meeting = useMeeting(meetingId);
   const live = useMeetingProgress(meetingId, meeting.data?.status === "processing" || meeting.data?.status === "uploaded");
@@ -71,6 +77,8 @@ export function MeetingDetailPage() {
   const versions = useVersions(meetingId, !!meeting.data?.current_version_id);
   const peaks = usePeaks(meetingId, ready || !!meeting.data?.recordings.some((r) => r.kind === "peaks"));
   const audio = useAudioUrl(meetingId, !!meeting.data?.recordings.length);
+  const intel = useIntelligence(meetingId, !!meeting.data);
+  const regenerate = useRegenerateIntelligence(meetingId);
   const editSegment = useEditSegment(meetingId);
   const restore = useRestoreVersion(meetingId);
   const reprocess = useReprocess(meetingId);
@@ -120,6 +128,7 @@ export function MeetingDetailPage() {
   const { refetch: refetchVersions } = versions;
   const { refetch: refetchPeaks } = peaks;
   const { refetch: refetchAudio } = audio;
+  const { refetch: refetchIntel } = intel;
   useEffect(() => {
     const prev = prevSignal.current?.meetingId === meetingId ? prevSignal.current.signal : undefined;
     prevSignal.current = { meetingId, signal: finishedSignal };
@@ -131,7 +140,11 @@ export function MeetingDetailPage() {
     void refetchVersions();
     void refetchPeaks();
     void refetchAudio();
-  }, [meetingId, finishedSignal, latestJobId, refetchMeeting, refetchJob, refetchTranscript, refetchVersions, refetchPeaks, refetchAudio]);
+    // New notes mean new action items, on this page and in the cross-meeting lists.
+    void refetchIntel();
+    void qc.invalidateQueries({ queryKey: meetingKeys.actionItems(meetingId) });
+    void qc.invalidateQueries({ queryKey: actionItemKeys.all });
+  }, [meetingId, finishedSignal, latestJobId, refetchMeeting, refetchJob, refetchTranscript, refetchVersions, refetchPeaks, refetchAudio, refetchIntel, qc]);
 
   const canEdit = useMemo(() => {
     if (!meeting.data) return false;
@@ -264,7 +277,37 @@ export function MeetingDetailPage() {
     }
   };
 
+  const doRegenerate = async () => {
+    try {
+      await regenerate.mutateAsync();
+      toast("info", "Writing meeting notes", "The notes refresh here when the job finishes.");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 422) toast("error", "Meeting notes are not available", err.message);
+      else toast("error", err instanceof ApiError ? err.message : "Could not queue the notes");
+    }
+  };
+
+  const applySuggestedTitle = async (title: string) => {
+    try {
+      await update.mutateAsync({ title });
+      toast("success", "Title updated");
+    } catch (err) {
+      toast("error", err instanceof ApiError ? err.message : "Could not update the title");
+    }
+  };
+
   const viewingOld = !!versionParam && versionParam !== m.current_version_id;
+  const speakersTab: SpeakersTabProps | null = transcript.data
+    ? {
+        visible: speakerIndex.visible,
+        all: transcript.data.speakers,
+        users: activeUsers,
+        editable: canEdit,
+        actions: speakerActions,
+        filter: speakerFilter,
+        onToggleFilter: (id) => setSpeakerFilter((cur) => (cur === id ? null : id)),
+      }
+    : null;
 
   return (
     <>
@@ -328,79 +371,92 @@ export function MeetingDetailPage() {
         <WaveformPlayer src={audio.data?.url} peaks={peaks.data} onError={() => void audio.refetch()} />
       </div>
 
-      {transcript.data ? (
-        <div className="mt-2">
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" />
-              <Input placeholder="Find in transcript" className="w-60 pl-8" value={find} onChange={(e) => setFind(e.target.value)} />
-            </div>
-            <Button variant={autoFollow ? "secondary" : "ghost"} size="sm" onClick={toggleAutoFollow} title="Keep the current sentence in view while playing">
-              <ArrowDownToLine /> Follow playback
-            </Button>
-            <div className="ml-auto flex items-center gap-2">
-              {viewingOld ? <Badge variant="warning">Viewing an older version</Badge> : null}
-              <Dropdown>
-                <DropdownTrigger asChild>
-                  <Button variant="outline" size="sm"><History /> {VERSION_LABEL[transcript.data.version.kind]}{wordCount ? ` · ${wordCount} words` : ""}</Button>
-                </DropdownTrigger>
-                <DropdownContent className="w-80">
-                  <DropdownLabel>Transcript versions</DropdownLabel>
-                  {(versions.data ?? []).map((v) => (
-                    <DropdownItem key={v.id} onSelect={() => setParams((p) => { if (v.is_current) p.delete("version"); else p.set("version", v.id); return p; })} className={cn("flex-col items-start gap-0", v.id === transcript.data?.version.id && "bg-bg-subtle")}>
-                      <span className="flex w-full items-center gap-2">
-                        <span className="font-medium">{VERSION_LABEL[v.kind]}</span>
-                        {v.is_current ? <Badge variant="primary">current</Badge> : null}
-                        <span className="ml-auto text-xs text-fg-subtle">{formatDate(v.created_at)}</span>
-                      </span>
-                      <span className="text-xs text-fg-muted">{v.note ?? (v.asr_model ? `${v.asr_model}` : "")}</span>
-                    </DropdownItem>
-                  ))}
-                  {viewingOld && canEdit ? (
-                    <>
-                      <DropdownSeparator />
-                      <DropdownItem onSelect={() => void doRestore(transcript.data!.version.id)}><History /> Make this version current</DropdownItem>
-                    </>
-                  ) : null}
-                </DropdownContent>
-              </Dropdown>
-            </div>
-          </div>
-          {speakerIndex.visible.length > 0 ? (
-            <SpeakersPanel
-              className="mb-3"
-              speakers={speakerIndex.visible}
-              allSpeakers={transcript.data.speakers}
-              users={activeUsers}
-              editable={canEdit}
-              actions={speakerActions}
-              filter={speakerFilter}
-              onToggleFilter={(id) => setSpeakerFilter((cur) => (cur === id ? null : id))}
-            />
+      <div className="mt-2 flex flex-col gap-4 lg:flex-row lg:items-start">
+        <div className="min-w-0 flex-1">
+          {transcript.data ? (
+            <>
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" />
+                  <Input placeholder="Find in transcript" className="w-60 pl-8" value={find} onChange={(e) => setFind(e.target.value)} />
+                </div>
+                <Button variant={autoFollow ? "secondary" : "ghost"} size="sm" onClick={toggleAutoFollow} title="Keep the current sentence in view while playing">
+                  <ArrowDownToLine /> Follow playback
+                </Button>
+                {speakerFilter ? (
+                  <Button variant="ghost" size="sm" onClick={() => setSpeakerFilter(null)}>Show everyone</Button>
+                ) : null}
+                <div className="ml-auto flex items-center gap-2">
+                  {viewingOld ? <Badge variant="warning">Viewing an older version</Badge> : null}
+                  <Dropdown>
+                    <DropdownTrigger asChild>
+                      <Button variant="outline" size="sm"><History /> {VERSION_LABEL[transcript.data.version.kind]}{wordCount ? ` · ${wordCount} words` : ""}</Button>
+                    </DropdownTrigger>
+                    <DropdownContent className="w-80">
+                      <DropdownLabel>Transcript versions</DropdownLabel>
+                      {(versions.data ?? []).map((v) => (
+                        <DropdownItem key={v.id} onSelect={() => setParams((p) => { if (v.is_current) p.delete("version"); else p.set("version", v.id); return p; })} className={cn("flex-col items-start gap-0", v.id === transcript.data?.version.id && "bg-bg-subtle")}>
+                          <span className="flex w-full items-center gap-2">
+                            <span className="font-medium">{VERSION_LABEL[v.kind]}</span>
+                            {v.is_current ? <Badge variant="primary">current</Badge> : null}
+                            <span className="ml-auto text-xs text-fg-subtle">{formatDate(v.created_at)}</span>
+                          </span>
+                          <span className="text-xs text-fg-muted">{v.note ?? (v.asr_model ? `${v.asr_model}` : "")}</span>
+                        </DropdownItem>
+                      ))}
+                      {viewingOld && canEdit ? (
+                        <>
+                          <DropdownSeparator />
+                          <DropdownItem onSelect={() => void doRestore(transcript.data!.version.id)}><History /> Make this version current</DropdownItem>
+                        </>
+                      ) : null}
+                    </DropdownContent>
+                  </Dropdown>
+                </div>
+              </div>
+              <Card>
+                <CardContent className="p-3">
+                  <TranscriptView
+                    transcript={transcript.data}
+                    editable={canEdit && !viewingOld}
+                    highlight={find.trim()}
+                    onEdit={onEdit}
+                    resolveSpeaker={speakerIndex.resolve}
+                    visibleSpeakers={speakerIndex.visible}
+                    allSpeakers={transcript.data.speakers}
+                    users={activeUsers}
+                    speakerActions={speakerActions}
+                    filterSpeakerId={speakerFilter}
+                  />
+                </CardContent>
+              </Card>
+              <p className="mt-3 text-center text-xs text-fg-subtle">
+                Transcribed with {transcript.data.version.asr_model ?? "the configured model"}. Dotted words had low confidence. Click any word to jump there; Space plays/pauses, J/L skip 10 s.
+              </p>
+            </>
+          ) : isProcessing ? (
+            <p className="mt-6 text-center text-sm text-fg-muted">The transcript will appear here as soon as transcription finishes.</p>
           ) : null}
-          <Card>
-            <CardContent className="p-3">
-              <TranscriptView
-                transcript={transcript.data}
-                editable={canEdit && !viewingOld}
-                highlight={find.trim()}
-                onEdit={onEdit}
-                resolveSpeaker={speakerIndex.resolve}
-                visibleSpeakers={speakerIndex.visible}
-                allSpeakers={transcript.data.speakers}
-                users={activeUsers}
-                speakerActions={speakerActions}
-                filterSpeakerId={speakerFilter}
-              />
-            </CardContent>
-          </Card>
-          <p className="mt-3 text-center text-xs text-fg-subtle">
-            Transcribed with {transcript.data.version.asr_model ?? "the configured model"}. Dotted words had low confidence. Click any word to jump there; Space plays/pauses, J/L skip 10 s.
-          </p>
         </div>
-      ) : isProcessing ? (
-        <p className="mt-6 text-center text-sm text-fg-muted">The transcript will appear here as soon as transcription finishes.</p>
-      ) : null}
+        <IntelligencePanel
+          className="w-full lg:sticky lg:top-44 lg:max-h-[calc(100dvh-12rem)] lg:w-[26rem] lg:shrink-0 lg:overflow-y-auto scrollbar-thin"
+          meetingId={meetingId}
+          meetingTitle={m.title}
+          intel={intel.data}
+          intelLoading={intel.isLoading}
+          job={currentJob}
+          live={liveForJob}
+          isProcessing={isProcessing}
+          canEdit={canEdit}
+          users={activeUsers}
+          hasTranscript={!!transcript.data && transcript.data.segments.length > 0}
+          speakers={speakersTab}
+          onSeek={seek}
+          onUseTitle={applySuggestedTitle}
+          onRegenerate={doRegenerate}
+          regenerating={regenerate.isPending}
+        />
+      </div>
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent title="Edit meeting details">

@@ -6,7 +6,9 @@ import { InvitePage } from "@/pages/auth/InvitePage";
 import { LoginPage } from "@/pages/auth/LoginPage";
 import { SetupPage } from "@/pages/auth/SetupPage";
 import { AuditPage } from "@/pages/admin/AuditPage";
+import { SystemPage } from "@/pages/admin/SystemPage";
 import { UsersPage } from "@/pages/admin/UsersPage";
+import { ActionItemsPage } from "@/pages/ActionItemsPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { ErrorPage } from "@/pages/ErrorPage";
 import { MeetingDetailPage } from "@/pages/meetings/MeetingDetailPage";
@@ -44,6 +46,7 @@ export const router = createBrowserRouter([
               { path: "/", element: <DashboardPage /> },
               { path: "/meetings", element: <MeetingsPage /> },
               { path: "/meetings/:meetingId", element: <MeetingDetailPage /> },
+              { path: "/action-items", element: <ActionItemsPage /> },
               { path: "/upload", element: <UploadPage /> },
               { path: "/teams", element: <TeamsPage /> },
               { path: "/teams/:teamId", element: <TeamDetailPage /> },
@@ -53,6 +56,7 @@ export const router = createBrowserRouter([
                 children: [
                   { path: "/admin/users", element: <UsersPage /> },
                   { path: "/admin/audit", element: <AuditPage /> },
+                  { path: "/admin/system", element: <SystemPage /> },
                 ],
               },
               { path: "*", element: <NotFoundPage /> },

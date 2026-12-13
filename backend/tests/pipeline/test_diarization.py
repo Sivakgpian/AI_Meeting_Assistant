@@ -64,8 +64,17 @@ async def test_speakers_are_separated_and_manageable(client: httpx.AsyncClient) 
     job = (await client.get(f"/api/v1/jobs/{job_id}")).json()
     assert job["status"] == "succeeded", job
     stages = {s["stage"]: s for s in job["stages"]}
-    assert set(stages) == {"preprocess", "vad", "asr", "diarize", "align", "index"}
-    assert all(s["status"] == "done" for s in stages.values()), stages
+    assert set(stages) == {
+        "preprocess",
+        "vad",
+        "asr",
+        "diarize",
+        "align",
+        "intelligence",
+        "index",
+    }
+    assert all(s["status"] == "done" for n, s in stages.items() if n != "intelligence"), stages
+    assert stages["intelligence"]["status"] in ("done", "skipped")  # needs a reachable LLM
     assert 2 <= stages["diarize"]["metrics"]["num_speakers"] <= 6
     assert stages["align"]["metrics"]["unknown_words"] <= 5
 

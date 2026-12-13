@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import importlib.util
 import json
 from typing import Any
 
@@ -34,9 +35,8 @@ def diarization_configured(settings: Settings) -> tuple[bool, str]:
                 "HF_TOKEN is not set: create a Hugging Face token, accept the terms at "
                 "https://huggingface.co/pyannote/speaker-diarization-community-1 and add it to .env"
             )
-        try:
-            import pyannote.audio  # noqa: F401
-        except ImportError:
+        # find_spec instead of importing: importing pyannote.audio pulls in torch (seconds).
+        if importlib.util.find_spec("pyannote.audio") is None:
             return False, "pyannote.audio is not installed (uv sync --extra cpu or --extra gpu)"
         return True, "pyannote community-1"
     return True, settings.diar_backend

@@ -2,7 +2,9 @@ import { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router";
 import {
   AudioLines,
+  CheckSquare,
   ChevronsUpDown,
+  Cpu,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -33,6 +35,7 @@ import {
 const nav = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
   { to: "/meetings", label: "Meetings", icon: Mic },
+  { to: "/action-items", label: "Action items", icon: CheckSquare },
   { to: "/upload", label: "Upload", icon: Upload },
   { to: "/teams", label: "Teams", icon: Users },
 ];
@@ -40,6 +43,7 @@ const nav = [
 const adminNav = [
   { to: "/admin/users", label: "People & invites", icon: ShieldCheck },
   { to: "/admin/audit", label: "Audit log", icon: ScrollText },
+  { to: "/admin/system", label: "System", icon: Cpu },
 ];
 
 function NavItem({ to, label, icon: Icon, end }: { to: string; label: string; icon: typeof Users; end?: boolean }) {

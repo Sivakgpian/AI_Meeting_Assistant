@@ -276,8 +276,153 @@ export interface WorkerSystem {
   device_reason: string;
   asr_backend: string;
   asr_model: string;
+  diarization_backend: string;
+  diarization_configured: boolean;
+  diarization_reason: string;
+  llm_provider: string;
+  llm_model: string;
+  llm_configured: boolean;
+  llm_reason: string;
   queue_depth: number;
   running: number;
+  source?: string;
+}
+
+// --- Meeting intelligence (Phase 3) ---------------------------------------------------------
+
+export type MeetingType =
+  | "standup"
+  | "planning"
+  | "review"
+  | "decision"
+  | "one_on_one"
+  | "interview"
+  | "training"
+  | "customer"
+  | "other";
+
+export interface Evidence {
+  quote: string;
+  start_s: number | null;
+  end_s: number | null;
+  verified: boolean;
+  score: number | null;
+}
+
+export interface OutlineEntry {
+  title: string;
+  start_s: number | null;
+}
+
+export interface Decision {
+  text: string;
+  evidence: Evidence;
+}
+
+export interface ActionItemPayload {
+  text: string;
+  owner: string | null;
+  due: string | null;
+  evidence: Evidence;
+}
+
+export interface Question {
+  question: string;
+  answer: string | null;
+  asked_by: string | null;
+  evidence: Evidence;
+}
+
+export interface Topic {
+  title: string;
+  summary: string;
+  start_s: number | null;
+}
+
+export interface SpeakerSummary {
+  speaker: string;
+  speaker_id: string | null;
+  summary: string;
+}
+
+export interface IntelligencePayload {
+  suggested_title: string;
+  meeting_type: MeetingType;
+  overview: string;
+  key_points: string[];
+  outline: OutlineEntry[];
+  decisions: Decision[];
+  action_items: ActionItemPayload[];
+  questions: Question[];
+  topics: Topic[];
+  keywords: string[];
+  speaker_summaries: SpeakerSummary[];
+  verification: { verified: number; unverified: number };
+}
+
+export type ActionItemStatus = "open" | "done" | "dismissed";
+
+export interface ActionItem {
+  id: string;
+  meeting_id: string;
+  idx: number;
+  text: string;
+  owner_name: string | null;
+  owner_speaker_id: string | null;
+  owner_user_id: string | null;
+  owner_user_name: string | null;
+  due_text: string | null;
+  due_date: string | null; // YYYY-MM-DD
+  status: ActionItemStatus;
+  evidence_quote: string | null;
+  evidence_start_s: number | null;
+  evidence_end_s: number | null;
+  verified: boolean;
+  created_at: string;
+  updated_at: string;
+  meeting_title: string | null;
+  meeting_starts_at: string | null;
+}
+
+export interface ActionItemList {
+  items: ActionItem[];
+  total: number;
+}
+
+export interface ActionItemPatch {
+  status?: ActionItemStatus;
+  text?: string;
+  owner_user_id?: string;
+  clear_owner?: boolean;
+  due_date?: string;
+  clear_due?: boolean;
+}
+
+export interface Intelligence {
+  id: string;
+  meeting_id: string;
+  version_id: string | null;
+  is_current: boolean;
+  status: "ok" | "failed";
+  provider: string;
+  model: string;
+  prompt_version: string;
+  tokens_in: number;
+  tokens_out: number;
+  llm_calls: number;
+  chunks: number;
+  duration_s: number;
+  verified_count: number;
+  unverified_count: number;
+  error: string | null;
+  created_at: string;
+  payload: IntelligencePayload;
+  action_items: ActionItem[];
+}
+
+export interface AskCitation {
+  start_s: number;
+  label: string;
 }
 
 export interface Health {

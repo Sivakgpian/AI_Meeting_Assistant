@@ -227,6 +227,10 @@ class WorkerSystemOut(BaseModel):
     diarization_backend: str = ""
     diarization_configured: bool = False
     diarization_reason: str = ""
+    llm_provider: str = ""
+    llm_model: str = ""
+    llm_configured: bool = False
+    llm_reason: str = ""
     queue_depth: int
     running: int
     source: str = Field(description="Where the info came from", default="api-process")

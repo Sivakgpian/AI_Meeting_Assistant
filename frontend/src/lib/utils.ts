@@ -26,6 +26,14 @@ export function relativeTime(value: string | Date) {
   return formatDate(date, { timeStyle: undefined });
 }
 
+/** A calendar date ("YYYY-MM-DD") shown in the user's locale without a timezone shift. */
+export function formatDay(value: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if (!m) return value;
+  const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date);
+}
+
 export function formatDuration(seconds: number) {
   const s = Math.max(0, Math.round(seconds));
   const h = Math.floor(s / 3600);

@@ -10,7 +10,7 @@ const STAGE_LABEL: Record<string, string> = {
   align: "Align speakers",
   identify_speakers: "Identify speakers",
   correct: "Apply glossary",
-  intelligence: "Summarize",
+  intelligence: "Write meeting notes",
   index: "Index",
 };
 

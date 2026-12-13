@@ -25,7 +25,7 @@ and prompt injection through meeting content.
 
 - Presigned, short-lived audio URLs and a private bucket (Phase 1).
 - Recording consent notice on bot join and in the browser recorder; stored per meeting (Phase 1/5).
-- Prompt-injection guard: transcript passed as delimited data, model instructed to ignore embedded instructions, outputs schema-validated, evidence quotes verified against the transcript (Phase 3).
+- Prompt-injection guard (implemented in Phase 3, `intelligence/prompts.py` and `transcript.py`): transcript lines are passed inside a `<transcript>` block as data, any `<transcript>`-like tag spoken in the meeting is neutralised, control characters are stripped, the system prompt tells the model to ignore instructions inside the block, the model has no tools, outputs must match a JSON schema, and every evidence quote is verified against the spoken text (unverified quotes are flagged in the UI). Ask follows the same rules and its citations are validated against the meeting duration.
 - Retention policies and secure deletion of storage objects, rows, search index, and embeddings (Phase 7).
 - OIDC single sign-on (Phase 7); API keys with scopes (Phase 7).
 - Content Security Policy and security headers at the proxy (Phase 7).

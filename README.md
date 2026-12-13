@@ -48,6 +48,21 @@ Status: **Phase 0 (foundation) complete; Phase 1 (upload-to-transcript) in progr
 4. Open http://localhost:5173 and complete the one-time setup page (organization + first admin).
    Public registration is off by default; invite people from **People & invites**.
 
+5. LLM for meeting notes (Phase 3). The worker summarises each meeting with a local model through
+   Ollama; without a reachable model the pipeline still produces the transcript and marks the
+   notes stage as skipped. On a Windows dev PC run Ollama on the host (outside the WSL memory
+   cap), once, from an elevated PowerShell:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File infra\scripts\windows-ollama-setup.ps1   # installs, opens port 11434 to WSL, pulls qwen3.5:2b
+   ```
+
+   Put the printed gateway address into `.env` (`MM_LLM_BASE_URL=http://<gateway>:11434`,
+   `MM_LLM_MODEL=qwen3.5:2b`) and restart the worker. On a Linux server use the `ollama`
+   container or service with `MM_LLM_BASE_URL=http://ollama:11434` and a larger model
+   (`qwen3.5:4b` or more). Switch to a hosted model with `MM_LLM_PROVIDER=anthropic` plus
+   `MM_LLM_API_KEY`, or any OpenAI-compatible server with `MM_LLM_PROVIDER=openai_compat`.
+
 ## Tests
 
 ```bash

@@ -15,7 +15,7 @@ export class ApiError extends Error {
   }
 }
 
-const API_BASE = "/api/v1";
+export const API_BASE = "/api/v1";
 const CSRF_HEADER = { "X-Requested-With": "MeetMind" };
 
 let accessToken: string | null = null;
@@ -36,7 +36,7 @@ export function onAccessTokenChange(listener: (token: string | null) => void) {
   return () => listeners.delete(listener);
 }
 
-async function parseError(res: Response): Promise<ApiError> {
+export async function parseError(res: Response): Promise<ApiError> {
   let body: unknown = null;
   try {
     body = await res.json();

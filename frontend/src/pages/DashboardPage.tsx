@@ -1,10 +1,11 @@
 import { Link } from "react-router";
-import { ArrowRight, Mic, Upload, Users, UserPlus, Activity } from "lucide-react";
+import { ArrowRight, CheckSquare, Mic, Upload, Users, UserPlus, Activity } from "lucide-react";
 import { useAuth } from "@/lib/auth";
-import { useHealth, useRecentMeetings, useTeams, useUsers } from "@/lib/queries";
+import { useActionItems, useHealth, useRecentMeetings, useTeams, useUsers } from "@/lib/queries";
 import { formatDuration } from "@/lib/utils";
 import { PageHeader } from "@/app/shell";
 import { MeetingRow } from "@/pages/meetings/MeetingsPage";
+import { ActionItemRow } from "@/components/meetings/ActionItemRow";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -29,6 +30,7 @@ export function DashboardPage() {
   const users = useUsers();
   const health = useHealth();
   const recent = useRecentMeetings(6);
+  const myItems = useActionItems({ mine: true, status: "open", limit: 5 });
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const myTeams = teams.data?.filter((t) => t.my_role) ?? [];
@@ -75,6 +77,31 @@ export function DashboardPage() {
           ) : (
             <div className="border-t border-border p-6 text-center text-sm text-fg-muted">
               No meetings yet. <Link to="/upload" className="text-primary hover:underline">Upload a recording</Link> to get the first transcript.
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="mt-6">
+        <CardHeader className="flex-row items-center justify-between">
+          <div>
+            <CardTitle className="flex items-center gap-2"><CheckSquare className="size-4 text-fg-muted" /> My open action items</CardTitle>
+            <CardDescription>
+              {myItems.data ? (myItems.data.total === 0 ? "Nothing assigned to you right now." : `${myItems.data.total} open, newest meetings first.`) : "Items assigned to you across your meetings."}
+            </CardDescription>
+          </div>
+          <Button asChild variant="ghost" size="sm">
+            <Link to="/action-items">All action items <ArrowRight /></Link>
+          </Button>
+        </CardHeader>
+        <CardContent className="px-5 py-0">
+          {myItems.data?.items.length ? (
+            <ul className="divide-y divide-border border-t border-border">
+              {myItems.data.items.map((item) => <ActionItemRow key={item.id} item={item} showMeeting />)}
+            </ul>
+          ) : (
+            <div className="border-t border-border py-5 text-center text-sm text-fg-muted">
+              {myItems.isLoading ? "Loading…" : "No open action items are assigned to you. Items are picked up from meeting notes, or assigned from a meeting's Action items tab."}
             </div>
           )}
         </CardContent>

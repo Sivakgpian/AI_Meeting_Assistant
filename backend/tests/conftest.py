@@ -4,14 +4,19 @@ when Docker is available; otherwise they are skipped with a clear reason."""
 from __future__ import annotations
 
 import os
+import sys
 import tempfile
 from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
 if TYPE_CHECKING:
     import httpx
+
+# Shared test helpers (support_llm.py) live next to this file.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 os.environ.setdefault("MM_SECRET_KEY", "test-secret-key-0123456789abcdef")
 os.environ.setdefault("MM_ENV", "test")
@@ -124,14 +129,22 @@ async def truncate_db(migrated_db: None) -> AsyncIterator[None]:
 
     yield
     await _reset_connections()
+    # Rate-limit counters live in Redis; every test starts with a clean slate.
+    from meetmind.core.redis import get_redis
+
+    await get_redis().flushdb()
     async with get_session_factory()() as session:
-        await session.execute(
-            text(
-                "TRUNCATE job_stages, jobs, transcript_words, transcript_segments, "
-                "transcript_versions, meeting_speakers, recordings, meetings, audit_log, invites, "
-                "team_memberships, teams, refresh_tokens, auth_identities, users, "
-                "organizations CASCADE"
+        # Every application table (new phases add tables without touching this fixture).
+        tables = (
+            await session.execute(
+                text(
+                    "SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
+                    "AND tablename <> 'alembic_version'"
+                )
             )
-        )
+        ).scalars()
+        names = ", ".join(f'"{t}"' for t in tables)
+        if names:
+            await session.execute(text(f"TRUNCATE {names} CASCADE"))
         await session.commit()
     await _reset_connections()

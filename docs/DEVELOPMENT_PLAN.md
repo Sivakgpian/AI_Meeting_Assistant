@@ -61,8 +61,19 @@ Updated: 2026-12-12.
 
 ## Phase 3: Meeting intelligence
 
-- [ ] LLM providers (Ollama/OpenAI-compatible, Anthropic), schemas, map-reduce, evidence verifier
-- [ ] Summary, key points, decisions, action items, topics, Q&A, per-speaker summaries, Ask
+- [x] Providers behind one protocol (`intelligence/providers`): `ollama` (native API: JSON-schema `format`, thinking off, `num_ctx`, `keep_alive`), `openai_compat` (vLLM/OpenAI, `response_format` json_schema with json_object fallback), `anthropic` (SDK, `output_config.format` structured outputs). `check()` probes reachability and model presence; `/jobs/system` reports it
+- [x] Schemas: LLM-facing models without constraint keywords (strict-mode friendly), stored payload with verified evidence (`quote`, `start_s`, `end_s`, `verified`, `score`), meeting type, outline/topic times parsed from the `[mm:ss]` line prefixes
+- [x] Map-reduce summariser sized from `MM_LLM_NUM_CTX`: single pass when the transcript fits, else per-part notes merged (hierarchically if needed); one retry on invalid JSON; token and call counts stored per run
+- [x] Evidence verifier: every quote is fuzzy-aligned (rapidfuzz, threshold 82) against the spoken text and mapped back to a time span; misses are kept but flagged `unverified` and counted
+- [x] Prompt-injection guard (D-018): transcript inside `<transcript>` as data, delimiter-lookalikes neutralised, rules in the system prompt, no tools, schema validation, evidence verification
+- [x] Stage `intelligence` (after align, before index; skipped with a reason when the LLM is disabled, unreachable, the model is not pulled, or the transcript is empty); regeneration = reprocess from `intelligence` (earlier stages reused by provenance)
+- [x] Migration 0004: `meeting_intelligence` (versioned payload + provider/model/prompt version/tokens/verification counts, `is_current`) and `action_items` (status open/done/dismissed, owner as spoken + matched speaker + user, due text/date, evidence, verified); regeneration carries status/owner/due over to restated items (fuzzy text match >= 90)
+- [x] API: `GET /meetings/{id}/intelligence`, `POST .../intelligence/regenerate` (202 job), `GET/PATCH .../action-items`, `GET /action-items` across visible meetings (status, mine, team), `POST /meetings/{id}/ask` (SSE: token events, then citations parsed from `[mm:ss]` and bounded by the meeting duration); audit entries for regenerate, item updates, asks
+- [x] Frontend: Notes / Action items / Decisions & Q&A / Topics / Speakers / Ask tabs on the meeting page with seek-on-click evidence and citations, regenerate, "use as title"; `/action-items` page and dashboard card for the user's open items; LLM status in the admin system page
+- [x] Tests: 15 unit tests (rendering/chunking, index, evidence, excerpt selection, citations, strict schema, map-reduce control flow and retry, payload verification, speaker matching) and an integration test with a scripted provider (stage, endpoints, carry-over, 409 while a job is queued, SSE stream, unreachable LLM -> skipped)
+- [x] Dev setup decision (2026-12-13): Ollama runs on the Windows host (outside the 5 GB WSL cap) with `qwen3.5:2b`; production default stays `qwen3.5:4b` or larger. See README "LLM for meeting notes"
+- [ ] Real-model run on the AMI sample once Ollama is installed on this PC (quality check of notes/action items with qwen3.5:2b; expect minutes per meeting on CPU)
+- [ ] Cross-meeting action-item view by owner with due-date reminders (Phase 7 with email)
 
 ## Phase 4: Search and exports
 

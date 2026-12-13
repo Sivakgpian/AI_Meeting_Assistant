@@ -52,13 +52,25 @@ async def test_upload_process_transcript_reprocess_edit_delete(client: httpx.Asy
     job = (await client.get(f"/api/v1/jobs/{job_id}")).json()
     assert job["status"] == "succeeded", job
     stages = {s["stage"]: s for s in job["stages"]}
-    assert set(stages) == {"preprocess", "vad", "asr", "diarize", "align", "index"}
+    assert set(stages) == {
+        "preprocess",
+        "vad",
+        "asr",
+        "diarize",
+        "align",
+        "intelligence",
+        "index",
+    }
     assert all(stages[name]["status"] == "done" for name in ("preprocess", "vad", "asr", "index"))
-    # Diarization runs when HF_TOKEN is configured, otherwise it is skipped with a reason.
+    # Diarization runs when HF_TOKEN is configured, otherwise it is skipped with a reason; the
+    # LLM stage likewise depends on a reachable model server.
     assert stages["diarize"]["status"] in ("done", "skipped")
     assert stages["align"]["status"] in ("done", "skipped")
+    assert stages["intelligence"]["status"] in ("done", "skipped")
     if stages["diarize"]["status"] == "skipped":
         assert "HF_TOKEN" in stages["diarize"]["metrics"]["reason"]
+    if stages["intelligence"]["status"] == "skipped":
+        assert stages["intelligence"]["metrics"]["reason"]
     assert stages["vad"]["metrics"]["regions"] >= 1
     assert stages["asr"]["metrics"]["words"] > 15
     assert stages["asr"]["metrics"]["device"] == "cpu"
