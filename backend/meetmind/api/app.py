@@ -13,7 +13,18 @@ from fastapi.staticfiles import StaticFiles
 
 from meetmind import __version__
 from meetmind.api import ws
-from meetmind.api.routers import audit, auth, health, invites, jobs, meetings, teams, uploads, users
+from meetmind.api.routers import (
+    audit,
+    auth,
+    health,
+    invites,
+    jobs,
+    meetings,
+    speakers,
+    teams,
+    uploads,
+    users,
+)
 from meetmind.core.errors import MeetMindError
 from meetmind.core.logging import configure_logging, get_logger
 from meetmind.core.redis import close_redis
@@ -72,6 +83,7 @@ def create_app() -> FastAPI:
         invites.router,
         audit.router,
         meetings.router,
+        speakers.router,
         uploads.router,
         jobs.router,
         ws.router,

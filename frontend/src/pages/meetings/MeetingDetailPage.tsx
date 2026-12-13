@@ -19,11 +19,18 @@ import {
   useTranscript,
   useUpdateMeeting,
   useVersions,
+  useUsers,
+  useUpdateSpeaker,
+  useMergeSpeaker,
+  useUnmergeSpeaker,
 } from "@/lib/queries";
 import { useMeetingProgress } from "@/lib/ws";
+import { indexSpeakers } from "@/lib/speakers";
 import type { TranscriptVersion, Visibility } from "@/lib/types";
 import { cn, formatDate, formatDuration } from "@/lib/utils";
 import { PageHeader } from "@/app/shell";
+import type { SpeakerActions } from "@/components/meetings/SpeakerChip";
+import { SpeakersPanel } from "@/components/meetings/SpeakersPanel";
 import { StageTimeline } from "@/components/meetings/StageTimeline";
 import { MeetingStatusBadge, PLATFORM_LABEL } from "@/components/meetings/StatusBadge";
 import { TranscriptView } from "@/components/meetings/Transcript";
@@ -69,6 +76,11 @@ export function MeetingDetailPage() {
   const del = useDeleteMeeting();
   const update = useUpdateMeeting(meetingId);
   const teams = useTeams();
+  const users = useUsers();
+  const updateSpeaker = useUpdateSpeaker(meetingId);
+  const mergeSpeaker = useMergeSpeaker(meetingId);
+  const unmergeSpeaker = useUnmergeSpeaker(meetingId);
+  const [speakerFilter, setSpeakerFilter] = useState<string | null>(null);
   const [find, setFind] = useState("");
   const [editOpen, setEditOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -107,6 +119,49 @@ export function MeetingDetailPage() {
     if (user.is_org_admin || meeting.data.owner_user_id === user.id) return true;
     return user.teams.some((tm) => tm.team_id === meeting.data!.team_id && tm.role === "team_admin");
   }, [meeting.data, user]);
+
+  const speakerIndex = useMemo(() => indexSpeakers(transcript.data?.speakers ?? []), [transcript.data?.speakers]);
+  const speakerActions = useMemo<SpeakerActions>(
+    () => ({
+      rename: async (speakerId, name) => {
+        try {
+          await updateSpeaker.mutateAsync({ speakerId, display_name: name });
+        } catch (err) {
+          toast("error", err instanceof ApiError ? err.message : "Could not rename speaker");
+          throw err;
+        }
+      },
+      assign: async (speakerId, userId) => {
+        try {
+          await updateSpeaker.mutateAsync(userId ? { speakerId, user_id: userId } : { speakerId, clear_user: true });
+          toast("success", userId ? "Speaker assigned" : "Assignment cleared");
+        } catch (err) {
+          toast("error", err instanceof ApiError ? err.message : "Could not assign speaker");
+          throw err;
+        }
+      },
+      merge: async (speakerId, intoId) => {
+        try {
+          await mergeSpeaker.mutateAsync({ speakerId, intoId });
+          setSpeakerFilter(null);
+          toast("success", "Speakers merged");
+        } catch (err) {
+          toast("error", err instanceof ApiError ? err.message : "Could not merge speakers");
+          throw err;
+        }
+      },
+      unmerge: async (speakerId) => {
+        try {
+          await unmergeSpeaker.mutateAsync(speakerId);
+          toast("success", "Merge undone");
+        } catch (err) {
+          toast("error", err instanceof ApiError ? err.message : "Could not undo merge");
+          throw err;
+        }
+      },
+    }),
+    [updateSpeaker, mergeSpeaker, unmergeSpeaker, toast],
+  );
 
   if (meeting.isLoading) return <PageLoader />;
   if (meeting.isError || !meeting.data) {
@@ -281,9 +336,30 @@ export function MeetingDetailPage() {
               </Dropdown>
             </div>
           </div>
+          {speakerIndex.visible.length > 0 ? (
+            <SpeakersPanel
+              className="mb-3"
+              speakers={speakerIndex.visible}
+              users={(users.data ?? []).filter((u) => u.is_active)}
+              editable={canEdit}
+              actions={speakerActions}
+              filter={speakerFilter}
+              onToggleFilter={(id) => setSpeakerFilter((cur) => (cur === id ? null : id))}
+            />
+          ) : null}
           <Card>
             <CardContent className="p-3">
-              <TranscriptView transcript={transcript.data} editable={canEdit && !viewingOld} highlight={find.trim()} onEdit={onEdit} />
+              <TranscriptView
+                transcript={transcript.data}
+                editable={canEdit && !viewingOld}
+                highlight={find.trim()}
+                onEdit={onEdit}
+                resolveSpeaker={speakerIndex.resolve}
+                visibleSpeakers={speakerIndex.visible}
+                users={(users.data ?? []).filter((u) => u.is_active)}
+                speakerActions={speakerActions}
+                filterSpeakerId={speakerFilter}
+              />
             </CardContent>
           </Card>
           <p className="mt-3 text-center text-xs text-fg-subtle">

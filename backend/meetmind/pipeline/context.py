@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import shutil
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -16,7 +16,7 @@ from meetmind.db.models import Job, Meeting, Recording, RecordingKind
 from meetmind.storage.base import Storage
 from meetmind.storage.factory import meeting_prefix
 
-ProgressFn = Callable[[float, str | None], Awaitable[None]]
+ProgressFn = Callable[[float, str | None], Coroutine[Any, Any, None]]
 
 
 @dataclass

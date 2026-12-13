@@ -17,7 +17,7 @@ from meetmind.jobs import queue
 from meetmind.pipeline.context import StageContext
 from meetmind.pipeline.gpu import GpuMemorySampler, Timer, resolve_device
 from meetmind.pipeline.progress import ProgressEvent, publish
-from meetmind.pipeline.stage import config_hash
+from meetmind.pipeline.stage import StageSkipped, config_hash
 from meetmind.pipeline.stages import STAGES, stage_index
 from meetmind.storage.factory import get_storage
 
@@ -105,8 +105,22 @@ async def run_job(session: AsyncSession, job: Job) -> None:
             await session.commit()
             await progress(0.0, f"Starting {stage.name}")
             log.info("stage.start", job_id=job.id, stage=stage.name, device=device)
-            with GpuMemorySampler() as sampler, Timer() as timer:
-                metrics: dict[str, Any] = await stage.run(ctx)
+            try:
+                with GpuMemorySampler() as sampler, Timer() as timer:
+                    metrics: dict[str, Any] = await stage.run(ctx)
+            except StageSkipped as skip:
+                await session.rollback()
+                await session.refresh(job)
+                await session.refresh(meeting)
+                await session.refresh(row)
+                row.status = StageStatus.skipped
+                row.metrics = {"reason": skip.reason, **skip.metrics}
+                row.finished_at = utcnow()
+                done_weight += stage.weight
+                await session.commit()
+                log.warning("stage.skipped", job_id=job.id, stage=stage.name, reason=skip.reason)
+                await progress(1.0, f"{stage.name} skipped: {skip.reason}")
+                continue
             metrics.update(sampler.metrics())
             metrics["wall_s"] = round(timer.elapsed, 3)
             metrics["device"] = device

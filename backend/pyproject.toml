@@ -33,7 +33,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-gpu = ["onnxruntime-gpu>=1.30"]
+# Exactly one of `cpu` / `gpu` is installed (see [tool.uv] conflicts). Both bring pyannote.
+cpu = ["torch>=2.8", "torchaudio>=2.8", "pyannote.audio>=4.2"]
+gpu = ["torch>=2.8", "torchaudio>=2.8", "pyannote.audio>=4.2", "onnxruntime-gpu>=1.30"]
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.25",
@@ -46,6 +48,29 @@ dev = [
 
 [project.scripts]
 meetmind = "meetmind.cli:app"
+
+[tool.uv]
+conflicts = [[{ extra = "cpu" }, { extra = "gpu" }]]
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu128", extra = "gpu" },
+]
+torchaudio = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu128", extra = "gpu" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
 
 [build-system]
 requires = ["hatchling"]

@@ -106,5 +106,14 @@ Alternatives: vLLM (reserves GPU memory up front, awkward on a shared card), clo
 ### D-011 Diarization before speaker identification
 Chosen: anonymous speaker clusters with rename/merge/assign ship in Phase 2; voiceprint enrollment (consent-gated, deletable, retention-limited) only in Phase 6 after diarization is reliable on real recordings.
 
+### D-013 Speaker identities as pointers, cluster keys immutable (Phase 2)
+Alternatives: rewrite `speaker_key` on segments when users rename or merge speakers. Chosen: segments keep the diarizer's cluster key forever; `meeting_speakers` holds display name, assigned user and a `merged_into_id` pointer; the API resolves merges on read. Trade-off: one extra join per transcript read, but renames/merges are instant, reversible, auditable, and transcript versions stay immutable. A diarization re-run may relabel clusters, in which case user names are kept only for keys that still exist.
+
+### D-014 Missing credentials skip a stage instead of failing the job (Phase 2)
+Chosen: stages raise `StageSkipped(reason)` for configuration gaps (no HF token, per-speaker channels); the runner records the stage as skipped with the reason and later stages adapt (no speakers, but a complete transcript). Admins see the reason in the stage timeline and in `/jobs/system`.
+
+### D-015 Audio streamed through the API with signed links (Phase 1 fix)
+Alternatives: presigned object-storage URLs (SeaweedFS rejected the signatures; also requires exposing the storage host to browsers). Chosen: `/meetings/{id}/audio/stream` with an HMAC-signed, expiring link and HTTP Range support; presigned URLs remain available via `MM_AUDIO_DELIVERY=presigned` for deployments with a browser-reachable S3 host.
+
 ### D-012 Invite links instead of outbound email (Phase 0)
 Alternatives: SMTP integration from day one. Chosen: the API returns the invite link once to the inviter, who shares it. SMTP delivery is an optional Phase 7 addition. Trade-off: one manual step, no mail infrastructure required to start.

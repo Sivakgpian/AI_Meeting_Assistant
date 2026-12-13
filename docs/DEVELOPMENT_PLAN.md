@@ -46,8 +46,16 @@ Updated: 2026-12-12.
 
 ## Phase 2: Diarization
 
-- [ ] pyannote community-1 backend (HF token check), alignment, turns, overlap flags
-- [ ] meeting_speakers; rename, merge, assign participant, speaker filter, talk-time analytics
+- [x] Dependencies: `cpu` / `gpu` extras (torch from the PyTorch index, pyannote.audio 4.2); torchcodec cannot load against FFmpeg 8 so audio is fed to pyannote as in-memory waveforms
+- [x] `DiarizationBackend` protocol + pyannote community-1 backend (HF token check with actionable error, exclusive + overlapping outputs, progress hook, CPU/CUDA)
+- [x] Stage `diarize` (stores `diarization.json` as a recording artifact; skipped with reason when HF_TOKEN missing or in per-speaker-channel mode) and stage `align` (max-overlap word assignment, isolated-flip smoothing, overlap flags, turn building, in-place re-segmentation keeping word rows immutable)
+- [x] Runner supports `StageSkipped` (status skipped + reason) so a missing credential never fails a job
+- [x] Migration 0003 `meeting_speakers`: immutable cluster `key`, display name, user assignment, colour, order, talk time/words/segments, `merged_into_id` pointer (merges are reversible and never rewrite transcript rows)
+- [x] API: `GET/PATCH /meetings/{id}/speakers/{sid}` (rename, assign person), `merge`, `unmerge`; transcript returns resolved `speaker_id` per segment, `speakers` with talk-time share, `?speaker=` filter; `/jobs/system` reports diarization configuration
+- [x] Frontend: speaker chips with colours on turn changes, rename inline, assign to a person, merge/undo, speaker filter (click a chip), Speakers panel with talk-time bars and shares, overlap badges, skipped-stage reasons in the timeline
+- [x] Tests: alignment unit tests (5), diarization end-to-end on a synthetic two-speaker clip (rename, assign, filter, merge, cycle rejection, unmerge, reprocess-from-align reuse). Suite: 35 passed, 1 skipped (needs HF_TOKEN)
+- [ ] Run the diarization test and the AMI sample once a valid `HF_TOKEN` is in `.env` (the current line is still the empty template)
+- [ ] Speaker-count hints from upload form (`num_speakers`) and from bot participants (Phase 5)
 
 ## Phase 3: Meeting intelligence
 

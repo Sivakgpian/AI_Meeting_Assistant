@@ -73,7 +73,13 @@ export function StageTimeline({
                 s.status === "skipped" && "border-border bg-bg-subtle text-fg-subtle",
                 s.status === "pending" && "border-border text-fg-subtle",
               )}
-              title={s.status === "skipped" ? "Reused from the previous run" : s.status}
+              title={
+                s.status === "skipped"
+                  ? typeof s.metrics.reason === "string"
+                    ? `Skipped: ${s.metrics.reason}`
+                    : "Reused from the previous run"
+                  : s.status
+              }
             >
               <Icon status={s.status} />
             </span>
@@ -85,6 +91,13 @@ export function StageTimeline({
         ))}
       </ol>
       {message ? <p className={cn("mt-3 text-xs", job.status === "failed" ? "text-danger" : "text-fg-muted")}>{message}</p> : null}
+      {stages
+        .filter((s) => s.status === "skipped" && typeof s.metrics.reason === "string")
+        .map((s) => (
+          <p key={s.stage} className="mt-2 text-xs text-warning">
+            {STAGE_LABEL[s.stage] ?? s.stage} skipped: {s.metrics.reason as string}
+          </p>
+        ))}
     </div>
   );
 }

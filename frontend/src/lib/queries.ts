@@ -12,6 +12,7 @@ import type {
   Page,
   Peaks,
   SetupStatus,
+  Speaker,
   Team,
   TeamMember,
   TeamRole,
@@ -324,6 +325,51 @@ export function useRestoreVersion(id: string) {
       qc.invalidateQueries({ queryKey: meetingKeys.detail(id) });
     },
   });
+}
+
+// --- Speakers -------------------------------------------------------------------------------
+
+export function useSpeakers(meetingId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["meetings", meetingId, "speakers"],
+    queryFn: () => http.get<Speaker[]>(`/meetings/${meetingId}/speakers`),
+    enabled,
+  });
+}
+
+function useSpeakerMutation<TVars>(meetingId: string, fn: (vars: TVars) => Promise<Speaker[]>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: (speakers) => {
+      qc.setQueryData(["meetings", meetingId, "speakers"], speakers);
+      // Patch the cached transcript's speaker list without refetching words.
+      qc.setQueriesData<Transcript>({ queryKey: ["meetings", meetingId, "transcript"] }, (old) =>
+        old ? { ...old, speakers } : old,
+      );
+      qc.invalidateQueries({ queryKey: meetingKeys.transcript(meetingId, null) });
+    },
+  });
+}
+
+export function useUpdateSpeaker(meetingId: string) {
+  return useSpeakerMutation(
+    meetingId,
+    ({ speakerId, ...body }: { speakerId: string; display_name?: string; user_id?: string | null; clear_user?: boolean }) =>
+      http.patch<Speaker[]>(`/meetings/${meetingId}/speakers/${speakerId}`, body),
+  );
+}
+
+export function useMergeSpeaker(meetingId: string) {
+  return useSpeakerMutation(meetingId, ({ speakerId, intoId }: { speakerId: string; intoId: string }) =>
+    http.post<Speaker[]>(`/meetings/${meetingId}/speakers/${speakerId}/merge`, { into_id: intoId }),
+  );
+}
+
+export function useUnmergeSpeaker(meetingId: string) {
+  return useSpeakerMutation(meetingId, (speakerId: string) =>
+    http.post<Speaker[]>(`/meetings/${meetingId}/speakers/${speakerId}/unmerge`),
+  );
 }
 
 export function useCancelJob() {

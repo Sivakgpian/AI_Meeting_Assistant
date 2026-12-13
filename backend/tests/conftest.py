@@ -128,7 +128,7 @@ async def truncate_db(migrated_db: None) -> AsyncIterator[None]:
         await session.execute(
             text(
                 "TRUNCATE job_stages, jobs, transcript_words, transcript_segments, "
-                "transcript_versions, recordings, meetings, audit_log, invites, "
+                "transcript_versions, meeting_speakers, recordings, meetings, audit_log, invites, "
                 "team_memberships, teams, refresh_tokens, auth_identities, users, "
                 "organizations CASCADE"
             )

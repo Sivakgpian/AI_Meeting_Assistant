@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import insert, select, update
+from sqlalchemy import delete, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from meetmind.alignment.assign import Turn
 from meetmind.asr.segmenter import Segment
+from meetmind.asr.types import Word
 from meetmind.core.errors import NotFoundError
 from meetmind.core.ids import new_id
 from meetmind.db.models import (
@@ -91,6 +94,69 @@ async def write_asr_version(
 
 def _mean_conf(seg: Segment) -> float | None:
     confs = [w.confidence for w in seg.words if w.confidence is not None]
+    return round(sum(confs) / len(confs), 4) if confs else None
+
+
+async def resegment_version(
+    session: AsyncSession,
+    version: TranscriptVersion,
+    turns: Sequence[Turn],
+    word_idx: Sequence[int],
+) -> None:
+    """Replace a version's segments with speaker turns, keeping every word row (and its
+    timestamps/text) intact. `turns[i].words` are the Word objects built from the version's words
+    in idx order; `word_idx[j]` is the DB idx of the j-th such word."""
+    index_of = {id(w): word_idx[j] for j, w in enumerate(_flatten_words(turns))}
+    offset = 1_000_000  # temporary idx space to avoid the (version_id, idx) unique constraint
+    new_ids: list[str] = []
+    for i, turn in enumerate(turns):
+        seg_id = new_id()
+        new_ids.append(seg_id)
+        session.add(
+            TranscriptSegment(
+                id=seg_id,
+                version_id=version.id,
+                idx=offset + i,
+                start_s=round(turn.start, 3),
+                end_s=round(turn.end, 3),
+                text=turn.text,
+                speaker_key=turn.speaker,
+                channel=turn.channel,
+                has_overlap=turn.has_overlap,
+                confidence=_mean_conf_words(turn.words),
+            )
+        )
+    await session.flush()
+    for seg_id, turn in zip(new_ids, turns, strict=True):
+        idxs = [index_of[id(w)] for w in turn.words]
+        await session.execute(
+            update(TranscriptWord)
+            .where(
+                TranscriptWord.version_id == version.id,
+                TranscriptWord.idx >= min(idxs),
+                TranscriptWord.idx <= max(idxs),
+            )
+            .values(segment_id=seg_id)
+        )
+    await session.execute(
+        delete(TranscriptSegment).where(
+            TranscriptSegment.version_id == version.id, TranscriptSegment.idx < offset
+        )
+    )
+    await session.execute(
+        update(TranscriptSegment)
+        .where(TranscriptSegment.version_id == version.id)
+        .values(idx=TranscriptSegment.idx - offset)
+    )
+    await session.flush()
+
+
+def _flatten_words(turns: Sequence[Turn]) -> list[Word]:
+    return [w for t in turns for w in t.words]
+
+
+def _mean_conf_words(words: Sequence[Word]) -> float | None:
+    confs = [w.confidence for w in words if w.confidence is not None]
     return round(sum(confs) / len(confs), 4) if confs else None
 
 

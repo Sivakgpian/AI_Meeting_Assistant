@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import json
 from datetime import datetime
+from typing import Annotated
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response, StreamingResponse
@@ -11,6 +12,7 @@ from sqlalchemy.orm import selectinload
 from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
 
 from meetmind.api.request_info import client_ip
+from meetmind.api.routers.speakers import speakers_out
 from meetmind.api.schemas.common import Message
 from meetmind.api.schemas.meetings import (
     AudioUrlOut,
@@ -46,6 +48,7 @@ from meetmind.db.models import (
     User,
 )
 from meetmind.jobs import queue
+from meetmind.meetings import speakers as speaker_service
 from meetmind.meetings import transcripts
 from meetmind.meetings.access import (
     get_meeting_for_edit,
@@ -374,6 +377,7 @@ async def get_transcript(
     user: CurrentUser,
     version: str | None = None,
     include_words: bool = True,
+    speaker: Annotated[str | None, Query(description="Resolved speaker id to filter on")] = None,
 ) -> TranscriptOut:
     meeting = await get_meeting_for_view(session, user, meeting_id)
     stmt = select(TranscriptVersion).where(TranscriptVersion.meeting_id == meeting.id)
@@ -385,13 +389,24 @@ async def get_transcript(
     ver = await session.scalar(stmt)
     if ver is None:
         raise NotFoundError("No transcript yet")
-    segments = (
-        await session.scalars(
-            select(TranscriptSegment)
-            .where(TranscriptSegment.version_id == ver.id)
-            .order_by(TranscriptSegment.idx)
-        )
-    ).all()
+    resolved = await speaker_service.load_speakers(session, meeting.id)
+    speakers = await speakers_out(session, meeting.id)
+    segments = list(
+        (
+            await session.scalars(
+                select(TranscriptSegment)
+                .where(TranscriptSegment.version_id == ver.id)
+                .order_by(TranscriptSegment.idx)
+            )
+        ).all()
+    )
+
+    def resolved_id(seg: TranscriptSegment) -> str | None:
+        row = resolved.by_key.get(seg.speaker_key or "")
+        return row.id if row else None
+
+    if speaker:
+        segments = [s for s in segments if resolved_id(s) == speaker]
     words_by_segment: dict[str, list[WordOut]] = {}
     if include_words:
         rows = await session.execute(
@@ -415,10 +430,11 @@ async def get_transcript(
         version=TranscriptVersionOut.model_validate(ver),
         segments=[
             SegmentOut.model_validate(seg).model_copy(
-                update={"words": words_by_segment.get(seg.id, [])}
+                update={"words": words_by_segment.get(seg.id, []), "speaker_id": resolved_id(seg)}
             )
             for seg in segments
         ],
+        speakers=speakers,
     )
 
 

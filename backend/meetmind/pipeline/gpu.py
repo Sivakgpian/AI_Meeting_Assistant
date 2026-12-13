@@ -84,6 +84,26 @@ def resolve_device(min_gpu_mb: int = 0) -> tuple[str, str]:
     return "cuda", f"{info.name} ({free} MB free, budget {budget} MB)"
 
 
+def resolve_torch_device(min_gpu_mb: int = 0) -> tuple[str, str]:
+    """Like resolve_device, but for PyTorch backends (pyannote): needs a CUDA-enabled torch."""
+    settings = get_settings()
+    if settings.device == "cpu":
+        return "cpu", "MM_DEVICE=cpu"
+    try:
+        import torch
+
+        if not torch.cuda.is_available():
+            return "cpu", "torch has no CUDA device (CPU build or driver too old)"
+    except ImportError:
+        return "cpu", "torch not installed"
+    info = gpu_info()
+    free = (info.total_mb or 0) - (info.used_mb or 0)
+    budget = min(settings.gpu_budget_mb, free)
+    if min_gpu_mb and budget < min_gpu_mb:
+        return "cpu", f"GPU budget {budget} MB below backend minimum {min_gpu_mb} MB"
+    return "cuda", f"{info.name} ({free} MB free, budget {budget} MB)"
+
+
 @dataclass
 class GpuMemorySampler:
     """Samples total GPU memory use in a background thread; reports peak delta over a stage."""

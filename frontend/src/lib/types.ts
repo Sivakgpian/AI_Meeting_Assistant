@@ -210,10 +210,30 @@ export interface TranscriptSegment {
   end_s: number;
   text: string;
   speaker_key: string | null;
+  speaker_id: string | null;
   channel: number | null;
   has_overlap: boolean;
   confidence: number | null;
   words: TranscriptWord[];
+}
+
+export type SpeakerSource = "diarization" | "channel" | "platform" | "voiceprint" | "manual";
+
+export interface Speaker {
+  id: string;
+  key: string;
+  display_name: string;
+  user_id: string | null;
+  user_name: string | null;
+  source: SpeakerSource;
+  confidence: number | null;
+  color_index: number;
+  order_index: number;
+  merged_into_id: string | null;
+  talk_time_s: number;
+  word_count: number;
+  segment_count: number;
+  share: number;
 }
 
 export interface TranscriptVersion {
@@ -233,6 +253,7 @@ export interface TranscriptVersion {
 export interface Transcript {
   version: TranscriptVersion;
   segments: TranscriptSegment[];
+  speakers: Speaker[];
 }
 
 export interface ProgressEvent {

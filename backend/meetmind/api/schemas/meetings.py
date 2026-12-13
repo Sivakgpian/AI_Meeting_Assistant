@@ -122,10 +122,38 @@ class SegmentOut(ORMModel):
     end_s: float
     text: str
     speaker_key: str | None
+    speaker_id: str | None = None  # resolved after merges
     channel: int | None
     has_overlap: bool
     confidence: float | None
     words: list[WordOut] = []
+
+
+class SpeakerOut(ORMModel):
+    id: str
+    key: str
+    display_name: str
+    user_id: str | None
+    user_name: str | None = None
+    source: str
+    confidence: float | None
+    color_index: int
+    order_index: int
+    merged_into_id: str | None
+    talk_time_s: float
+    word_count: int
+    segment_count: int
+    share: float = 0.0  # fraction of all talk time (resolved speakers only)
+
+
+class SpeakerUpdate(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=200)
+    user_id: str | None = None
+    clear_user: bool = False
+
+
+class SpeakerMerge(BaseModel):
+    into_id: str
 
 
 class TranscriptVersionOut(ORMModel):
@@ -145,6 +173,7 @@ class TranscriptVersionOut(ORMModel):
 class TranscriptOut(BaseModel):
     version: TranscriptVersionOut
     segments: list[SegmentOut]
+    speakers: list[SpeakerOut] = []
 
 
 class SegmentEdit(BaseModel):
@@ -166,6 +195,9 @@ class WorkerSystemOut(BaseModel):
     device_reason: str
     asr_backend: str
     asr_model: str
+    diarization_backend: str = ""
+    diarization_configured: bool = False
+    diarization_reason: str = ""
     queue_depth: int
     running: int
     source: str = Field(description="Where the info came from", default="api-process")

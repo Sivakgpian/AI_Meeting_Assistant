@@ -15,6 +15,7 @@ from meetmind.db.models import Job, JobKind, JobStatus
 from meetmind.jobs import queue
 from meetmind.meetings.access import get_meeting_for_edit, get_meeting_for_view
 from meetmind.pipeline.gpu import gpu_info, resolve_device
+from meetmind.pipeline.stages.diarize import diarization_configured
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -44,12 +45,16 @@ async def system(session: SessionDep, user: OrgAdmin) -> WorkerSystemOut:
     running = await session.scalar(
         select(func.count()).select_from(Job).where(Job.status == JobStatus.running)
     )
+    diar_ok, diar_reason = diarization_configured(settings)
     return WorkerSystemOut(
         gpu=info.__dict__,
         device=device,
         device_reason=reason,
         asr_backend=settings.asr_backend,
         asr_model=settings.asr_model,
+        diarization_backend=settings.diar_backend,
+        diarization_configured=diar_ok,
+        diarization_reason=diar_reason,
         queue_depth=int(depth or 0),
         running=int(running or 0),
     )

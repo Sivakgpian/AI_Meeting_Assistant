@@ -52,8 +52,13 @@ async def test_upload_process_transcript_reprocess_edit_delete(client: httpx.Asy
     job = (await client.get(f"/api/v1/jobs/{job_id}")).json()
     assert job["status"] == "succeeded", job
     stages = {s["stage"]: s for s in job["stages"]}
-    assert set(stages) == {"preprocess", "vad", "asr", "index"}
-    assert all(s["status"] == "done" for s in stages.values())
+    assert set(stages) == {"preprocess", "vad", "asr", "diarize", "align", "index"}
+    assert all(stages[name]["status"] == "done" for name in ("preprocess", "vad", "asr", "index"))
+    # Diarization runs when HF_TOKEN is configured, otherwise it is skipped with a reason.
+    assert stages["diarize"]["status"] in ("done", "skipped")
+    assert stages["align"]["status"] in ("done", "skipped")
+    if stages["diarize"]["status"] == "skipped":
+        assert "HF_TOKEN" in stages["diarize"]["metrics"]["reason"]
     assert stages["vad"]["metrics"]["regions"] >= 1
     assert stages["asr"]["metrics"]["words"] > 15
     assert stages["asr"]["metrics"]["device"] == "cpu"
@@ -98,7 +103,8 @@ async def test_upload_process_transcript_reprocess_edit_delete(client: httpx.Asy
     job2 = (await client.get(f"/api/v1/jobs/{rep.json()['id']}")).json()
     assert job2["status"] == "succeeded", job2
     st2 = {s["stage"]: s["status"] for s in job2["stages"]}
-    assert st2 == {"preprocess": "skipped", "vad": "skipped", "asr": "done", "index": "done"}
+    assert st2["preprocess"] == "skipped" and st2["vad"] == "skipped"
+    assert st2["asr"] == "done" and st2["index"] == "done"
     versions = (await client.get(f"/api/v1/meetings/{meeting_id}/versions")).json()
     assert len(versions) == 2 and sum(v["is_current"] for v in versions) == 1
 

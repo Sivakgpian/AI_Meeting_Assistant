@@ -9,6 +9,16 @@ from typing import Any, Protocol
 from meetmind.pipeline.context import StageContext
 
 
+class StageSkipped(Exception):  # noqa: N818 (control-flow signal, not an error)
+    """Raised by a stage that cannot or need not run (e.g. diarization not configured). The
+    runner records the stage as skipped with the reason and continues."""
+
+    def __init__(self, reason: str, **metrics: Any) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.metrics = metrics
+
+
 class Stage(Protocol):
     name: str
     weight: float  # relative share of overall progress

@@ -1,15 +1,23 @@
-"""Ordered pipeline stages. Phase 1 ships preprocess, vad, asr, index; later phases insert
-diarize, align, identify_speakers, correct, intelligence."""
+"""Ordered pipeline stages. Later phases insert identify_speakers, correct, intelligence."""
 
 from __future__ import annotations
 
 from meetmind.pipeline.stage import Stage
+from meetmind.pipeline.stages.align import AlignStage
 from meetmind.pipeline.stages.asr import ASRStage
+from meetmind.pipeline.stages.diarize import DiarizeStage
 from meetmind.pipeline.stages.index import IndexStage
 from meetmind.pipeline.stages.preprocess import PreprocessStage
 from meetmind.pipeline.stages.vad import VADStage
 
-STAGES: list[Stage] = [PreprocessStage(), VADStage(), ASRStage(), IndexStage()]
+STAGES: list[Stage] = [
+    PreprocessStage(),
+    VADStage(),
+    ASRStage(),
+    DiarizeStage(),
+    AlignStage(),
+    IndexStage(),
+]
 STAGE_NAMES: list[str] = [s.name for s in STAGES]
 
 
